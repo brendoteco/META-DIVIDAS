@@ -71,11 +71,12 @@ D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94)
 {id:'conta_pizza_aluguel',grupo:'Pizzaria',nome:'Aluguel',valor:0,dia:null,ativa:true}
 ],saldos:[
 {n:'Brendo • Nubank',s:13.21,c:668.03},{n:'Brendo • Neon',s:11.06,c:235.28},
-{n:'Carla • BV',s:1824.69,c:null},{n:'Carla • Nubank',s:75.54,c:null},{n:'Carla • Neon',s:50,c:null}]}}
+{n:'Carla • BV',s:1824.69,c:null},{n:'Carla • Nubank',s:75.54,c:null},{n:'Carla • Neon',s:50,c:null},
+{n:'Carla • Itaú',s:0,c:null},{n:'Carla • Magalu',s:0,c:null}]}}
 let S,tinhaLocal=false;try{const bruto=localStorage.getItem(LS);if(bruto){S=JSON.parse(bruto);tinhaLocal=!!(S&&S.dividas)}}catch(e){}
 if(!S||!S.dividas)S=inicial()
 function garantirCarroDez29(){if(S.carroDez29)return false;S.carroDez29=true;if(!S.dividas.some(d=>d.pessoa==='Brendo'&&d.banco==='Carro'&&d.venc==='2026-12-29'))S.dividas.push({id:id(),pessoa:'Brendo',banco:'Carro',venc:'2026-12-29',valor:1503,pago:0,obs:'vence todo dia 29'});return true}
-function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;if(!S.saldos.some(x=>x.n==='Carla • BV'))S.saldos.splice(2,0,{n:'Carla • BV',s:1824.69,c:null})}garantirSaldos();garantirCarroDez29();
+function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;inicial().saldos.forEach((padrao,i)=>{if(!S.saldos.some(x=>x.n===padrao.n))S.saldos.splice(Math.min(i,S.saldos.length),0,Object.assign({},padrao))})}garantirSaldos();garantirCarroDez29();
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
@@ -106,6 +107,7 @@ function escolherItem(local,nuvem,tipo){
  if(tipo==='conta'){const cl=(local.valor>0&&local.dia)?1:0,cn=(nuvem.valor>0&&nuvem.dia)?1:0;
   if(cl!==cn)return cl>cn?local:nuvem}
  if(tipo==='divida'&&(local.pago||0)!==(nuvem.pago||0))return (local.pago||0)>(nuvem.pago||0)?local:nuvem;
+ if(tipo==='saldo'){const cl=local.c!=null?1:0,cn=nuvem.c!=null?1:0;if(cl!==cn)return cl>cn?local:nuvem}
  return nuvem}
 function mesclarEstados(local,nuvem){
  const out=Object.assign({},nuvem,local);
@@ -392,9 +394,10 @@ function render(){
   return`<div style="margin-bottom:10px"><div class="row"><b style="text-transform:capitalize">${nome}</b><span class="val">${R$(x.t-x.p)} falta</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="sub">total ${R$(x.t)} • pago ${R$(x.p)}</div></div>`}).join('');
  const f=document.getElementById('filtro').value;
  document.getElementById('lista').innerHTML=[...S.dividas].filter(d=>!f||d.pessoa===f).sort((a,b)=>a.venc.localeCompare(b.venc)).map(linha).join('')||'<p class="sub">Nenhuma dívida.</p>';
- document.getElementById('saldos').innerHTML=S.saldos.map((s,i)=>`<div class="hist"><span>${esc(s.n)}</span><span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b> <button class="sec" onclick="abrirSaldo(${i})" aria-label="Corrigir saldo ${esc(s.n)}">✏️</button></span></div>`).join('')
+ document.getElementById('saldos').innerHTML=S.saldos.map((s,i)=>`<div class="hist"><span>${esc(s.n)}<br><small>${s.c!=null?'crédito livre '+R$(s.c):'crédito livre não configurado'}</small></span><span><b>${R$(s.s)}</b> <button class="sec" onclick="abrirSaldo(${i})" aria-label="Configurar saldo e crédito livre ${esc(s.n)}">✏️</button></span></div>`).join('')
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
-  +'<p class="sub">Saldo soma sozinho ao lançar ganho do Uber/pizzaria na conta, e desconta ao pagar dívida, lançar gasto na conta ou compra à vista. ✏️ corrige o saldo na mão. Não usar o crédito livre — é ele que vira dívida nova.</p>';
+  +`<div class="hist"><span><b>Total de crédito livre</b> (configurado)</span><b>${R$(S.saldos.reduce((a,x)=>a+(x.c||0),0))}</b></div>`
+  +'<p class="sub">Toque no ✏️ de cada banco pra configurar o saldo e o crédito livre dele. Saldo soma sozinho ao lançar ganho do Uber/pizzaria na conta, e desconta ao pagar dívida, lançar gasto na conta ou compra à vista. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
  document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
 }
@@ -466,18 +469,23 @@ function salvarPagar(did){const d=S.dividas.find(x=>x.id===did),v=num(document.g
  salvar();fecharModal();render();
  toast((falta(d)<=0?'🎉 Dívida quitada! ':'✅ Pago '+R$(usar)+' ')
   +(c?'— saiu de '+c.n+', saldo '+R$(c.s):'— sem descontar saldo'))}
-/* corrigir saldo na mão (ex.: pagamento já marcado antes desta correção) */
+/* configurar saldo + crédito livre de cada banco na mão */
 function abrirSaldo(i){const c=S.saldos[i];if(!c)return;
- abrirModal(`<h2>🏦 Saldo ${esc(c.n)}</h2>
-<p class="sub">Corrija se o saldo real no banco estiver diferente do que está aqui.</p>
+ abrirModal(`<h2>🏦 ${esc(c.n)}</h2>
+<p class="sub">Configure o saldo e o crédito livre deste banco. Vale pra todos os bancos da lista e sincroniza nos outros celulares.</p>
 <label>Saldo real agora (R$)</label><input id="sv" inputmode="decimal" value="${String(c.s).replace('.',',')}">
+<label>Crédito livre pra gastar (R$)</label><input id="sc" inputmode="decimal" placeholder="Ex.: 500,00 — deixe vazio se não souber" value="${c.c!=null?String(c.c).replace('.',','):''}">
+<p class="sub">Crédito livre é o limite que ainda dá pra gastar no cartão. Deixar vazio apaga a configuração deste banco.</p>
 <div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
-<button onclick="salvarSaldo(${i})">Salvar saldo</button></div>`)}
+<button onclick="salvarSaldo(${i})">Salvar</button></div>`)}
 function salvarSaldo(i){const c=S.saldos[i];if(!c)return;
  const bruto=document.getElementById('sv').value.trim();
  if(!bruto)return toast('Digite o saldo');
- c.s=Math.round(num(bruto)*100)/100;tocar(c);
- salvar();fecharModal();render();toast('🏦 '+c.n+': saldo '+R$(c.s))}
+ const brutoCredito=document.getElementById('sc').value.trim();
+ const credito=brutoCredito?Math.round(num(brutoCredito)*100)/100:null;
+ if(credito!=null&&credito<0)return toast('Crédito livre não pode ser negativo');
+ c.s=Math.round(num(bruto)*100)/100;c.c=credito;tocar(c);
+ salvar();fecharModal();render();toast('🏦 '+c.n+': saldo '+R$(c.s)+(c.c!=null?' • crédito livre '+R$(c.c):' • crédito livre não configurado'))}
 function abrirDivida(did){const d=did?S.dividas.find(x=>x.id===did):{pessoa:'Brendo',banco:'',venc:hoje(),valor:'',obs:''};
  abrirModal(`<h2>${did?'✏️ Editar':'➕ Nova'} dívida</h2>
 <label>Quem</label><select id="dp"><option ${d.pessoa==='Brendo'?'selected':''}>Brendo</option><option ${d.pessoa==='Carla'?'selected':''}>Carla</option></select>
