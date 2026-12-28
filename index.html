@@ -26,7 +26,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 <div class="grid" id="resumo"></div>
 <div class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
 <div class="row" style="margin-top:12px"><button onclick="abrirGanho('uber')">🚗 Ganhei no Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Lucro da pizzaria</button></div>
-<div class="row" style="margin-top:8px"><button class="sec" onclick="abrirCompra()">🛒 Compra da pizzaria no cartão</button></div>
+<div class="row" style="margin-top:8px"><button class="sec" onclick="abrirCompra()">🛒 Compra da pizzaria</button></div>
 <p class="sub">Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></div>
 <div class="card"><h2>🔥 Próximos vencimentos</h2><div id="proximos"></div></div>
 <div class="card"><h2>📊 Por mês</h2><div id="meses"></div></div>
@@ -107,7 +107,7 @@ function render(){
  document.getElementById('lista').innerHTML=[...S.dividas].filter(d=>!f||d.pessoa===f).sort((a,b)=>a.venc.localeCompare(b.venc)).map(linha).join('')||'<p class="sub">Nenhuma dívida.</p>';
  document.getElementById('saldos').innerHTML=S.saldos.map(s=>`<div class="hist"><span>${esc(s.n)}</span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b></div>`).join('')
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
-  +'<p class="sub">Saldos informados em 28/12. Não usar o crédito livre — é ele que vira dívida nova.</p>';
+  +'<p class="sub">Saldos de 28/12, atualizados ao lançar compra à vista na conta. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
  document.getElementById('historico').innerHTML=hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria cartão':'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber ou 🍕 Pizzaria.</p>';
 }
@@ -155,20 +155,60 @@ function excluirDivida(did){const d=S.dividas.find(x=>x.id===did);
 <div class="row"><button class="sec" onclick="fecharModal()">Não, manter</button>
 <button class="warn" onclick="S.dividas=S.dividas.filter(x=>x.id!=='${did}');salvar();fecharModal();render();toast('Excluída')">Sim, excluir</button></div>`)}
 
-function abrirCompra(){abrirModal(`<h2>🛒 Compra da pizzaria no cartão</h2>
-<p class="sub">Entra como dívida nova e já conta na meta diária.</p>
+function addMeses(data,m){const[a,mes,dia]=data.split('-').map(Number);const base=new Date(a,mes-1+m,1);
+ const ultimo=new Date(base.getFullYear(),base.getMonth()+1,0).getDate();
+ return base.getFullYear()+'-'+String(base.getMonth()+1).padStart(2,'0')+'-'+String(Math.min(dia,ultimo)).padStart(2,'0')}
+function parcelasCompra(v,n){const cents=Math.round(v*100),base=Math.floor(cents/n),resto=cents-base*n;
+ return Array.from({length:n},(_,i)=>(base+(i<resto?1:0))/100)}
+function qtdParcelas(){const el=document.getElementById('cparc');const n=el?parseInt(el.value,10):1;
+ return isNaN(n)?1:Math.min(24,Math.max(1,n))}
+function formaCompra(){const el=document.getElementById('cforma');return el&&el.value==='conta'?'conta':'credito'}
+function contaCompra(){const el=document.getElementById('cconta');const i=el?parseInt(el.value,10):0;
+ return S.saldos[isNaN(i)?0:i]||S.saldos[0]}
+function atualizarFormaCompra(){const conta=formaCompra()==='conta';
+ const a=document.getElementById('ccredito'),b=document.getElementById('ccontaWrap');
+ if(a)a.style.display=conta?'none':'';if(b)b.style.display=conta?'':'none';previaCompra()}
+function previaCompra(){const el=document.getElementById('cprevia');if(!el)return;
+ const v=num(document.getElementById('cv').value);
+ if(formaCompra()==='conta'){const c=contaCompra();
+  el.innerHTML=v>0&&c?'Sai <b>'+R$(v)+'</b> de <b>'+esc(c.n)+'</b> agora: saldo fica <b>'+R$(c.s-v)+'</b>'+(c.s-v<0?' ⚠️ negativo':'')+'. Não vira dívida.'
+   :'Desconta do saldo da conta escolhida. Não vira dívida.';return}
+ const n=qtdParcelas(),venc=document.getElementById('cvenc').value;
+ if(v<=0||!venc){el.textContent='';return}
+ const ps=parcelasCompra(v,n);
+ el.innerHTML=n===1?'Cai <b>'+R$(v)+'</b> na fatura, vencimento '+fmtD(venc)+'.'
+  :'Cai em <b>'+n+'x</b>: '+ps.map((x,i)=>R$(x)+' em '+fmtD(addMeses(venc,i))).join(' • ')+'.'}
+function abrirCompra(){abrirModal(`<h2>🛒 Compra da pizzaria</h2>
+<p class="sub">No crédito vira dívida e conta na meta (parcelado cai uma parcela por mês). À vista no dinheiro/conta desconta do saldo do banco escolhido.</p>
 <label>O que comprou</label><input id="co" placeholder="Ex.: mussarela, caixa de pizza, gás">
-<label>Valor (R$)</label><input id="cv" inputmode="decimal" placeholder="Ex.: 350,00">
+<label>Valor total da compra (R$)</label><input id="cv" inputmode="decimal" placeholder="Ex.: 350,00" oninput="previaCompra()">
+<label>Como pagou</label><select id="cforma" onchange="atualizarFormaCompra()">
+<option value="credito">💳 Cartão de crédito</option>
+<option value="conta">💵 À vista — dinheiro/conta (desconta do saldo)</option></select>
+<div id="ccredito">
+<label>Em quantas vezes</label><select id="cparc" onchange="previaCompra()">${Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'x'+(i===0?' (à vista no crédito)':'')+'</option>').join('')}</select>
 <label>Cartão de quem</label><select id="cp"><option>Brendo</option><option>Carla</option></select>
 <label>Banco do cartão</label><select id="cb"><option>Nubank</option><option>Neon</option><option>BV</option><option>Itaú</option><option>Magalu</option><option>Outro</option></select>
-<label>Vence em (fatura)</label><input id="cvenc" type="date" value="${hoje()}">
+<label>Vence a 1ª parcela em (fatura)</label><input id="cvenc" type="date" value="${hoje()}" onchange="previaCompra()">
+</div>
+<div id="ccontaWrap" style="display:none">
+<label>Sai de qual conta</label><select id="cconta" onchange="previaCompra()">${S.saldos.map((x,i)=>'<option value="'+i+'">'+esc(x.n)+' — saldo '+R$(x.s)+'</option>').join('')}</select>
+</div>
+<p class="sub" id="cprevia"></p>
 <div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
-<button onclick="salvarCompra()">Lançar compra</button></div>`)}
-function salvarCompra(){const o=document.getElementById('co').value.trim(),v=num(document.getElementById('cv').value),
- venc=document.getElementById('cvenc').value;if(!o||v<=0||!venc)return toast('Preencha o que comprou, valor e vencimento');
- const pessoa=document.getElementById('cp').value,banco=document.getElementById('cb').value;
- S.dividas.push({id:id(),pessoa,banco,venc,valor:v,pago:0,obs:'🛒 compra pizzaria: '+o});
- S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • '+pessoa+' '+banco});
- salvar();fecharModal();render();toast('🛒 Compra lançada: '+R$(v)+' na meta')}
+<button onclick="salvarCompra()">Lançar compra</button></div>`);atualizarFormaCompra()}
+function salvarCompra(){const o=document.getElementById('co').value.trim(),v=num(document.getElementById('cv').value);
+ if(!o||v<=0)return toast('Preencha o que comprou e o valor');
+ if(formaCompra()==='conta'){const c=contaCompra();if(!c)return toast('Escolha a conta');
+  c.s=Math.round((c.s-v)*100)/100;
+  S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • à vista conta • '+c.n});
+  salvar();fecharModal();render();
+  return toast('💵 Compra à vista: '+R$(v)+' saiu de '+c.n+' (saldo '+R$(c.s)+')')}
+ const venc=document.getElementById('cvenc').value;if(!venc)return toast('Preencha o vencimento da fatura');
+ const pessoa=document.getElementById('cp').value,banco=document.getElementById('cb').value,n=qtdParcelas(),grupo=id();
+ parcelasCompra(v,n).forEach((valor,i)=>{S.dividas.push({id:id(),pessoa,banco,venc:addMeses(venc,i),valor,pago:0,grupo,
+  obs:'🛒 compra pizzaria: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
+ S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • '+pessoa+' '+banco+(n>1?' • '+n+'x':'')});
+ salvar();fecharModal();render();toast(n>1?'🛒 Compra lançada: '+R$(v)+' em '+n+'x, uma parcela por mês':'🛒 Compra lançada: '+R$(v)+' na meta')}
 render();puxar();setInterval(puxar,30000);
 </script></body></html>
