@@ -30,6 +30,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirCompra()">🛒 Compra da pizzaria</button></div>
 <div class="row" style="margin-top:8px"><button class="gasto" onclick="abrirGasto()">💸 Gastos diários — Brendo e Carla</button></div>
 <p class="sub">Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></div>
+<div class="card"><h2>🏁 Previsão pra terminar de pagar</h2><div id="previsao"></div></div>
 <div class="card"><h2>🏠 Contas do mês — casa + pizzaria</h2><div id="contas"></div>
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirConta()">➕ Nova conta mensal</button></div>
 <p class="sub">Água, luz, comida e aluguel todo mês: toque em ✏️ e coloque o valor e o dia do vencimento — a conta entra sozinha nos vencimentos e na meta, e renova todo mês. Sem valor definido, ainda não entra.</p></div>
@@ -112,6 +113,37 @@ function sincronizarConta(c){
   if(d.mesRef&&c.dia>=1&&c.dia<=31){const[a,m]=d.mesRef.split('-').map(Number);d.venc=dataMesDia(a,m,c.dia)}
   d.obs='conta mensal recorrente • vence dia '+c.dia}});
  gerarOcorrenciasContas()}
+/* previsão de término: ritmo do que já foi pago (ou ganho líquido, ou meta) sobre o que falta */
+function addDias(data,n){const d=new Date(data+'T12:00');d.setDate(d.getDate()+n);
+ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function diffDias(a,b){return Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5)}
+const nomeMesAno=data=>new Date(data+'T12:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+function previsaoTermino(faltaTotal,metaDia,base){base=base||hoje();
+ const abertas=S.dividas.filter(d=>falta(d)>0);
+ const ultimoVenc=abertas.length?abertas.map(d=>d.venc).sort().pop():null;
+ const out={falta:faltaTotal,ritmo:0,fonte:'',amostraDias:0,janelaDias:0,dias:null,data:null,
+  diasMeta:null,dataMeta:null,ultimoVenc,diasUltimo:ultimoVenc?Math.max(0,diffDias(base,ultimoVenc)):null};
+ if(faltaTotal<=0){out.dias=0;out.data=base;return out}
+ const desde=addDias(base,-29);
+ const naJanela=g=>g.data>=desde&&g.data<=base;
+ const pagamentos=S.ganhos.filter(g=>g.tipo==='pagamento'&&naJanela(g));
+ const totalPago=pagamentos.reduce((a,g)=>a+g.valor,0);
+ const ganhos=S.ganhos.filter(g=>(g.tipo==='uber'||g.tipo==='pizzaria')&&naJanela(g));
+ const saidasConta=S.ganhos.filter(g=>naJanela(g)&&((g.tipo==='gasto'&&g.forma==='conta')||
+  (g.tipo==='compra'&&String(g.obs||'').includes('à vista conta'))));
+ const liquido=ganhos.reduce((a,g)=>a+g.valor,0)-saidasConta.reduce((a,g)=>a+g.valor,0);
+ // janela mínima de 7 dias: um pagamento grande num dia só não vira ritmo irreal
+ const ritmoDe=(lista,total)=>{if(!(total>0)||!lista.length)return 0;
+  const primeira=lista.map(g=>g.data).sort()[0];
+  out.amostraDias=diffDias(primeira,base)+1;
+  out.janelaDias=Math.min(30,Math.max(7,out.amostraDias));
+  return total/out.janelaDias};
+ if(totalPago>0){out.ritmo=ritmoDe(pagamentos,totalPago);out.fonte='pagamentos'}
+ else if(liquido>0){out.ritmo=ritmoDe(ganhos,liquido);out.fonte='ganhos'}
+ else if(metaDia>0){out.ritmo=metaDia;out.fonte='meta'}
+ if(out.ritmo>0){out.dias=Math.ceil(faltaTotal/out.ritmo);out.data=addDias(base,out.dias)}
+ if(metaDia>0){out.diasMeta=Math.ceil(faltaTotal/metaDia);out.dataMeta=addDias(base,out.diasMeta)}
+ return out}
 function render(){
  const tot=S.dividas.reduce((a,d)=>a+d.valor,0),pg=S.dividas.reduce((a,d)=>a+(d.pago||0),0),fl=tot-pg;
  const pct=tot?Math.min(100,pg/tot*100):0;
@@ -138,6 +170,19 @@ function render(){
  document.getElementById('metaHoje').innerHTML=metaDia===0?'<b>🎉 Nada vencendo nos próximos 30 dias!</b>':
   faltaHoje>0?`<b>Faltam ${R$(faltaHoje)} hoje</b> pra bater a meta de ${R$(metaDia)}.${gastoContaHoje?' (ganho '+R$(ganhosHoje)+' − gasto na conta '+R$(gastoContaHoje)+' = '+R$(liquidoHoje)+')':''}<div class="bar"><i style="width:${Math.max(0,Math.min(100,liquidoHoje/metaDia*100))}%"></i></div>`
   :`<b>✅ Meta de hoje batida!</b> ${R$(liquidoHoje)} de ${R$(metaDia)}.${gastoContaHoje?' (já abatido o gasto na conta de '+R$(gastoContaHoje)+')':''}<div class="bar"><i style="width:100%"></i></div>`;
+ const prev=previsaoTermino(fl,metaDia);
+ const fonteTxt=prev.fonte==='pagamentos'?'pelo ritmo dos pagamentos lançados nos últimos 30 dias'
+  :prev.fonte==='ganhos'?'pelo ritmo do ganho líquido (Uber + pizzaria − gasto na conta) dos últimos 30 dias'
+  :'pela meta por dia (ainda sem pagamento/ganho lançado pra medir o ritmo)';
+ document.getElementById('previsao').innerHTML=fl<=0?'<b>🎉 Tudo pago!</b> Nenhuma dívida cadastrada em aberto.'
+  :prev.dias==null?'<b>Lance um pagamento ou ganho</b> pra eu calcular em quantos dias você termina.'
+   +(prev.ultimoVenc?'<div class="sub">Último vencimento cadastrado: '+fmtD(prev.ultimoVenc)+' ('+nomeMesAno(prev.ultimoVenc)+').</div>':'')
+  :`<div class="big">${prev.dias} dia${prev.dias===1?'':'s'} — termina em ${fmtD(prev.data)}</div>
+<div class="sub" style="text-transform:capitalize">${nomeMesAno(prev.data)}</div>
+<div style="margin-top:6px">Falta <b>${R$(fl)}</b> • ritmo de <b>${R$(prev.ritmo)}/dia</b>, ${fonteTxt}.</div>`
+   +(prev.amostraDias>0&&prev.amostraDias<7?'<div class="sub">Base ainda curta ('+prev.amostraDias+' dia'+(prev.amostraDias===1?'':'s')+' de lançamento): contei no mínimo 7 dias pra não enganar com um dia só — a previsão fica mais certa conforme você lança.</div>':'')
+   +(prev.diasMeta!=null&&prev.fonte!=='meta'?'<div style="margin-top:6px">🎯 Batendo a meta de <b>'+R$(metaDia)+'/dia</b>: termina em <b>'+prev.diasMeta+' dias, '+fmtD(prev.dataMeta)+'</b> ('+nomeMesAno(prev.dataMeta)+').</div>':'')
+   +(prev.ultimoVenc?'<div class="sub" style="margin-top:6px">Último vencimento cadastrado: '+fmtD(prev.ultimoVenc)+' — pagando adiantado no seu ritmo, você quita antes dele. Compra/gasto novo no crédito empurra a data, e as contas do mês (água, luz, aluguel) renovam todo mês.</div>':'');
  const contas=S.contas||[],totContas=contas.filter(c=>c.ativa&&c.valor>0).reduce((a,c)=>a+c.valor,0);
  document.getElementById('contas').innerHTML=contas.map(c=>{
   const proxC=[...S.dividas].filter(d=>d.contaId===c.id&&falta(d)>0).sort((x,y)=>x.venc.localeCompare(y.venc))[0];
