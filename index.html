@@ -22,6 +22,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 </style></head><body>
 <header><h1>🎯 Meta Dívidas</h1><p>Brendo + Carla • Uber + Pizzaria • <span id="sync">sincronizando…</span></p></header>
 <main>
+<div class="card"><h2>🏦 Saldos em banco</h2><div id="saldos"></div></div>
 <div class="grid" id="resumo"></div>
 <div class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
 <div class="row" style="margin-top:12px"><button onclick="abrirGanho('uber')">🚗 Ganhei no Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Lucro da pizzaria</button></div>
@@ -32,7 +33,6 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 <div class="card"><h2>💳 Todas as dívidas</h2>
 <div class="row"><select id="filtro" onchange="render()"><option value="">Brendo + Carla</option><option>Brendo</option><option>Carla</option></select>
 <button class="sec" onclick="abrirDivida()">➕ Nova dívida</button></div><div id="lista"></div></div>
-<div class="card"><h2>🏦 Saldos e limites (informado em 28/12)</h2><div id="saldos"></div></div>
 <div class="card"><h2>🧾 Histórico</h2><div id="historico"></div></div>
 </main>
 <div class="fab"><button onclick="abrirGanho('uber')">🚗 Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Pizzaria</button></div>
@@ -56,8 +56,9 @@ D('Carla','Magalu','2027-01-16',953.48),D('Carla','Magalu','2027-02-16',196.02),
 D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94),D('Carla','Nubank','2027-03-15',212.06)
 ],saldos:[
 {n:'Brendo • Nubank',s:13.21,c:668.03},{n:'Brendo • Neon',s:11.06,c:235.28},
-{n:'Carla • Nubank',s:75.54,c:null},{n:'Carla • Neon',s:50,c:null}]}}
+{n:'Carla • BV',s:1824.69,c:null},{n:'Carla • Nubank',s:75.54,c:null},{n:'Carla • Neon',s:50,c:null}]}}
 let S;try{S=JSON.parse(localStorage.getItem(LS))||inicial()}catch(e){S=inicial()}
+function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;if(!S.saldos.some(x=>x.n==='Carla • BV'))S.saldos.splice(2,0,{n:'Carla • BV',s:1824.69,c:null})}garantirSaldos();
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
@@ -67,7 +68,7 @@ function toast(m){const t=document.getElementById('toast');t.textContent=m;t.sty
 let saveT;function salvar(){S.atualizado=Date.now();localStorage.setItem(LS,JSON.stringify(S));clearTimeout(saveT);saveT=setTimeout(()=>{fetch(DB,{method:'PUT',body:JSON.stringify(S)}).then(()=>syncOk()).catch(()=>syncOk(false))},400)}
 function syncOk(ok=true){document.getElementById('sync').textContent=ok?'sincronizado ✓':'salvo neste celular'}
 async function puxar(){try{const r=await fetch(DB+'?t='+Date.now());const c=await r.json();
- if(c&&c.dividas&&(c.atualizado||0)>(S.atualizado||0)){S=c;localStorage.setItem(LS,JSON.stringify(S));render()}
+ if(c&&c.dividas&&(c.atualizado||0)>(S.atualizado||0)){S=c;garantirSaldos();localStorage.setItem(LS,JSON.stringify(S));render()}
  else if(!c){await fetch(DB,{method:'PUT',body:JSON.stringify(S)})}syncOk()}catch(e){syncOk(false)}}
 function pill(d){const f=falta(d);if(f<=0)return'<span class="pill green">PAGO ✓</span>';
  const dias=Math.round((new Date(d.venc+'T12:00')-new Date(hoje()+'T12:00'))/864e5);
@@ -105,7 +106,8 @@ function render(){
  const f=document.getElementById('filtro').value;
  document.getElementById('lista').innerHTML=[...S.dividas].filter(d=>!f||d.pessoa===f).sort((a,b)=>a.venc.localeCompare(b.venc)).map(linha).join('')||'<p class="sub">Nenhuma dívida.</p>';
  document.getElementById('saldos').innerHTML=S.saldos.map(s=>`<div class="hist"><span>${esc(s.n)}</span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b></div>`).join('')
-  +'<p class="sub">Não usar o crédito livre — é ele que vira dívida nova.</p>';
+  +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
+  +'<p class="sub">Saldos informados em 28/12. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
  document.getElementById('historico').innerHTML=hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria cartão':'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber ou 🍕 Pizzaria.</p>';
 }
