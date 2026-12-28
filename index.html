@@ -5,7 +5,7 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef6f2;color:#12352a}
 header{background:linear-gradient(135deg,#0b6e4f,#0a4d37);color:#fff;padding:18px 16px 14px;position:sticky;top:0;z-index:5}
 h1{margin:0;font-size:24px}header p{margin:4px 0 0;opacity:.9;font-size:14px}
-main{max-width:860px;margin:auto;padding:14px 12px 90px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+main{max-width:760px;margin:auto;padding:12px 12px 104px}html{scroll-behavior:smooth}section{scroll-margin-top:118px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 2px 10px #0001;margin-bottom:12px}.big{font-size:26px;font-weight:800}.lab{font-size:13px;color:#5b7268}
 .bar{height:14px;background:#dcebe3;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#16a34a,#f59e0b);border-radius:99px;transition:width .4s}
 button{border:0;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:700;cursor:pointer;background:#0b6e4f;color:#fff}button.sec{background:#e2efe8;color:#0b4d37}button.gasto{background:#b45309}button.warn{background:#b91c1c}button:active{transform:scale(.98)}
@@ -15,33 +15,35 @@ button{border:0;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:
 h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:1.5px solid #bcd4c7;border-radius:12px;font-size:16px;background:#fff}
 .modal{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end;justify-content:center;z-index:20}.modal.open{display:flex}
 .sheet{background:#fff;width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px;max-height:92vh;overflow:auto}.sheet label{font-size:13px;font-weight:700;display:block;margin:12px 0 4px}
-.fab{position:fixed;left:12px;right:12px;bottom:12px;max-width:836px;margin:auto;display:flex;gap:8px;z-index:6}.fab button{flex:1;box-shadow:0 4px 16px #0003;padding:15px}
+.fab{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #dcebe3;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 -4px 18px #0002}.fab button{padding:11px 2px;font-size:14px;line-height:1.15}.fab button span{display:block;font-size:20px}
+.nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#0a4d37;position:sticky;top:73px;z-index:4;scrollbar-width:none}.nav a{flex:0 0 auto;color:#fff;text-decoration:none;background:#ffffff22;padding:8px 13px;border-radius:99px;font-weight:700;font-size:14px}
+details.card summary{cursor:pointer;font-size:19px;font-weight:800;list-style:none}details.card summary::-webkit-details-marker{display:none}details.card summary:after{content:' ›';color:#0b6e4f}details.card[open] summary:after{content:' ⌄'}details.card summary+*{margin-top:10px}
+.debt button{padding:11px 13px}.debt .sec{padding:11px}
+@media(max-width:480px){.grid{grid-template-columns:1fr 1fr}.big{font-size:21px}.card{padding:13px}.debt{gap:7px}.val{font-size:15px}h1{font-size:22px}header{padding:13px 16px 10px}.nav{top:66px}}
 .hist{font-size:14px;padding:8px 0;border-bottom:1px solid #eef3f0;display:flex;justify-content:space-between;gap:8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:#12352a;color:#fff;padding:12px 18px;border-radius:99px;display:none;z-index:30;font-weight:700;max-width:92vw;text-align:center}
 .parcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:4px}.parcgrid button{padding:13px 4px;font-size:17px}.parcgrid button.on{background:#0b6e4f;color:#fff;box-shadow:inset 0 0 0 2px #083f2e}.autoVenc{background:#e2efe8;border-radius:12px;padding:11px 12px;margin-top:12px;font-size:14px}
 @media(min-width:640px){.modal{align-items:center}.sheet{border-radius:20px}}
 </style></head><body>
 <header><h1>🎯 Meta Dívidas</h1><p>Brendo + Carla • Uber + Pizzaria • <span id="sync">sincronizando…</span></p></header>
+<nav class="nav"><a href="#hoje">📅 Hoje</a><a href="#saldosCard">🏦 Saldos</a><a href="#vencimentos">🔥 Vencimentos</a><a href="#contasCard">🏠 Contas</a><a href="#dividasCard">💳 Dívidas</a><a href="#historicoCard">🧾 Histórico</a></nav>
 <main>
-<div class="card"><h2>🏦 Saldos em banco</h2><div id="saldos"></div></div>
+<section id="saldosCard" class="card"><h2>🏦 Saldos em banco</h2><div id="saldos"></div></section>
 <div class="grid" id="resumo"></div>
-<div class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
-<div class="row" style="margin-top:12px"><button onclick="abrirGanho('uber')">🚗 Ganhei no Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Lucro da pizzaria</button></div>
-<div class="row" style="margin-top:8px"><button class="sec" onclick="abrirCompra()">🛒 Compra da pizzaria</button></div>
-<div class="row" style="margin-top:8px"><button class="gasto" onclick="abrirGasto()">💸 Gastos diários — Brendo e Carla</button></div>
-<p class="sub">Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></div>
+<section id="hoje" class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
+<p class="sub">Lançar é nos botões de baixo: 🚗 Uber, 🍕 Pizzaria, 💸 Gasto e 🛒 Compra. Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></section>
 <div class="card"><h2>🏁 Previsão pra terminar de pagar</h2><div id="previsao"></div></div>
-<div class="card"><h2>🏠 Contas do mês — casa + pizzaria</h2><div id="contas"></div>
+<section id="contasCard" class="card"><h2>🏠 Contas do mês — casa + pizzaria</h2><div id="contas"></div>
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirConta()">➕ Nova conta mensal</button></div>
-<p class="sub">Água, luz, comida e aluguel todo mês: toque em ✏️ e coloque o valor e o dia do vencimento — a conta entra sozinha nos vencimentos e na meta, e renova todo mês. Sem valor definido, ainda não entra.</p></div>
-<div class="card"><h2>🔥 Próximos vencimentos</h2><div id="proximos"></div></div>
-<div class="card"><h2>📊 Por mês</h2><div id="meses"></div></div>
-<div class="card"><h2>💳 Todas as dívidas</h2>
+<p class="sub">Água, luz, comida e aluguel todo mês: toque em ✏️ e coloque o valor e o dia do vencimento — a conta entra sozinha nos vencimentos e na meta, e renova todo mês. Sem valor definido, ainda não entra.</p></section>
+<section id="vencimentos" class="card"><h2>🔥 Próximos vencimentos</h2><div id="proximos"></div></section>
+<details class="card"><summary>📊 Por mês</summary><div id="meses"></div></details>
+<section id="dividasCard" class="card"><h2>💳 Todas as dívidas</h2>
 <div class="row"><select id="filtro" onchange="render()"><option value="">Brendo + Carla</option><option>Brendo</option><option>Carla</option></select>
-<button class="sec" onclick="abrirDivida()">➕ Nova dívida</button></div><div id="lista"></div></div>
-<div class="card"><h2>🧾 Histórico</h2><div id="historico"></div></div>
+<button class="sec" onclick="abrirDivida()">➕ Nova dívida</button></div><div id="lista"></div></section>
+<details id="historicoCard" class="card"><summary>🧾 Histórico</summary><div id="historico"></div></details>
 </main>
-<div class="fab"><button onclick="abrirGanho('uber')">🚗 Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Pizzaria</button></div>
+<div class="fab"><button onclick="abrirGanho('uber')"><span>🚗</span>Uber</button><button onclick="abrirGanho('pizzaria')"><span>🍕</span>Pizzaria</button><button class="gasto" onclick="abrirGasto()" aria-label="Gastos diários — Brendo e Carla"><span>💸</span>Gasto</button><button class="sec" onclick="abrirCompra()"><span>🛒</span>Compra</button></div>
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div><div id="toast"></div>
 <script>
 (function(){try{var K='guardiao_meta-dividas_';window.addEventListener('error',function(e){try{var n=+localStorage.getItem(K+'n')||0,t=+localStorage.getItem(K+'t')||0;fetch('https://pizza-perfect-de5ba-default-rtdb.firebaseio.com/erros/meta-dividas/'+Date.now()+'.json',{method:'PUT',body:JSON.stringify({m:String(e.message||'').slice(0,200),d:new Date().toISOString()})}).catch(function(){});if(Date.now()-t>600000&&n<1){localStorage.setItem(K+'n',n+1);localStorage.setItem(K+'t',Date.now());location.reload()}}catch(_){}})}catch(_){}})();
