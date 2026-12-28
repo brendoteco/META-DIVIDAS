@@ -392,9 +392,9 @@ function render(){
   return`<div style="margin-bottom:10px"><div class="row"><b style="text-transform:capitalize">${nome}</b><span class="val">${R$(x.t-x.p)} falta</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="sub">total ${R$(x.t)} • pago ${R$(x.p)}</div></div>`}).join('');
  const f=document.getElementById('filtro').value;
  document.getElementById('lista').innerHTML=[...S.dividas].filter(d=>!f||d.pessoa===f).sort((a,b)=>a.venc.localeCompare(b.venc)).map(linha).join('')||'<p class="sub">Nenhuma dívida.</p>';
- document.getElementById('saldos').innerHTML=S.saldos.map(s=>`<div class="hist"><span>${esc(s.n)}</span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b></div>`).join('')
+ document.getElementById('saldos').innerHTML=S.saldos.map((s,i)=>`<div class="hist"><span>${esc(s.n)}</span><span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b> <button class="sec" onclick="abrirSaldo(${i})" aria-label="Corrigir saldo ${esc(s.n)}">✏️</button></span></div>`).join('')
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
-  +'<p class="sub">Saldos de 28/12, atualizados ao lançar compra à vista na conta. Não usar o crédito livre — é ele que vira dívida nova.</p>';
+  +'<p class="sub">Saldo desconta sozinho ao pagar dívida, lançar gasto na conta ou compra à vista. ✏️ corrige o saldo na mão. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
  document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
 }
@@ -413,15 +413,53 @@ function abrirGanho(tipo){abrirModal(`<h2>${tipo==='uber'?'🚗 Ganho do Uber':'
 <button onclick="salvarGanho('${tipo}')">Salvar</button></div>`)}
 function salvarGanho(tipo){const v=num(document.getElementById('gv').value);if(v<=0)return toast('Digite o valor');
  S.ganhos.push({id:id(),tipo,valor:v,data:hoje(),ts:Date.now()});salvar();fecharModal();render();toast('✅ Lançado '+R$(v))}
-function abrirPagar(did){const d=S.dividas.find(x=>x.id===did);abrirModal(`<h2>💸 Pagar ${esc(d.pessoa)} • ${esc(d.banco)}</h2>
+/* pagar dívida: escolhe de qual conta saiu e o saldo desconta na hora */
+let pagarId=null;
+function contaPagar(){const el=document.getElementById('pconta');
+ if(!el||el.value==='fora')return null;
+ const i=parseInt(el.value,10);return S.saldos[isNaN(i)?0:i]||null}
+function previaPagar(){const el=document.getElementById('pprevia');if(!el)return;
+ const d=S.dividas.find(x=>x.id===pagarId),v=num(document.getElementById('pv').value);
+ const usar=d?Math.min(v,falta(d)):v,c=contaPagar();
+ el.innerHTML=usar>0?(c?'Sai <b>'+R$(usar)+'</b> de <b>'+esc(c.n)+'</b> agora: saldo fica <b>'+R$(c.s-usar)+'</b>'+(c.s-usar<0?' ⚠️ negativo — confira a conta':'')+'.'
+  :'Pago com dinheiro fora das contas: <b>nenhum saldo desconta</b>.')
+  :'Escolha de qual conta saiu o pagamento — o saldo desconta na hora.'}
+function abrirPagar(did){const d=S.dividas.find(x=>x.id===did);if(!d)return;pagarId=did;
+ let padrao=S.saldos.findIndex(x=>x.n===d.pessoa+' • '+d.banco);
+ if(padrao<0)padrao=S.saldos.findIndex(x=>x.n.startsWith(d.pessoa+' •'));
+ if(padrao<0)padrao=0;
+ abrirModal(`<h2>💸 Pagar ${esc(d.pessoa)} • ${esc(d.banco)}</h2>
 <p>Falta <b>${R$(falta(d))}</b> • vence ${fmtD(d.venc)}</p><label>Valor pago (R$)</label>
-<input id="pv" inputmode="decimal" value="${falta(d).toFixed(2).replace('.',',')}">
+<input id="pv" inputmode="decimal" value="${falta(d).toFixed(2).replace('.',',')}" oninput="previaPagar()">
+<label>Saiu de qual conta</label><select id="pconta" onchange="previaPagar()">${S.saldos.map((x,i)=>'<option value="'+i+'"'+(i===padrao?' selected':'')+'>'+esc(x.n)+' — saldo '+R$(x.s)+'</option>').join('')}
+<option value="fora">💵 Dinheiro fora das contas — não desconta saldo</option></select>
+<p class="sub" id="pprevia"></p>
 <div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
-<button onclick="salvarPagar('${did}')">Confirmar pagamento</button></div>`)}
+<button onclick="salvarPagar('${did}')">Confirmar pagamento</button></div>`);previaPagar()}
 function salvarPagar(did){const d=S.dividas.find(x=>x.id===did),v=num(document.getElementById('pv').value);
- if(v<=0)return toast('Digite o valor');const usar=Math.min(v,falta(d));d.pago=(d.pago||0)+usar;tocar(d);
- S.ganhos.push({id:id(),tipo:'pagamento',valor:usar,data:hoje(),ts:Date.now(),obs:d.pessoa+' '+d.banco});
- salvar();fecharModal();render();toast(falta(d)<=0?'🎉 Dívida quitada!':'✅ Pago '+R$(usar))}
+ if(!d||v<=0)return toast('Digite o valor');
+ const usar=Math.round(Math.min(v,falta(d))*100)/100;
+ if(usar<=0)return toast('Essa dívida já está paga');
+ const c=contaPagar();
+ d.pago=Math.round(((d.pago||0)+usar)*100)/100;tocar(d);
+ if(c){c.s=Math.round((c.s-usar)*100)/100;tocar(c)}
+ S.ganhos.push({id:id(),tipo:'pagamento',valor:usar,data:hoje(),ts:Date.now(),
+  obs:d.pessoa+' '+d.banco+(c?' • saiu de '+c.n:' • dinheiro fora das contas')});
+ salvar();fecharModal();render();
+ toast((falta(d)<=0?'🎉 Dívida quitada! ':'✅ Pago '+R$(usar)+' ')
+  +(c?'— saiu de '+c.n+', saldo '+R$(c.s):'— sem descontar saldo'))}
+/* corrigir saldo na mão (ex.: pagamento já marcado antes desta correção) */
+function abrirSaldo(i){const c=S.saldos[i];if(!c)return;
+ abrirModal(`<h2>🏦 Saldo ${esc(c.n)}</h2>
+<p class="sub">Corrija se o saldo real no banco estiver diferente do que está aqui.</p>
+<label>Saldo real agora (R$)</label><input id="sv" inputmode="decimal" value="${String(c.s).replace('.',',')}">
+<div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
+<button onclick="salvarSaldo(${i})">Salvar saldo</button></div>`)}
+function salvarSaldo(i){const c=S.saldos[i];if(!c)return;
+ const bruto=document.getElementById('sv').value.trim();
+ if(!bruto)return toast('Digite o saldo');
+ c.s=Math.round(num(bruto)*100)/100;tocar(c);
+ salvar();fecharModal();render();toast('🏦 '+c.n+': saldo '+R$(c.s))}
 function abrirDivida(did){const d=did?S.dividas.find(x=>x.id===did):{pessoa:'Brendo',banco:'',venc:hoje(),valor:'',obs:''};
  abrirModal(`<h2>${did?'✏️ Editar':'➕ Nova'} dívida</h2>
 <label>Quem</label><select id="dp"><option ${d.pessoa==='Brendo'?'selected':''}>Brendo</option><option ${d.pessoa==='Carla'?'selected':''}>Carla</option></select>
