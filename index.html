@@ -20,7 +20,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 details.card summary{cursor:pointer;font-size:19px;font-weight:800;list-style:none}details.card summary::-webkit-details-marker{display:none}details.card summary:after{content:' ›';color:#0b6e4f}details.card[open] summary:after{content:' ⌄'}details.card summary+*{margin-top:10px}
 .debt button{padding:11px 13px}.debt .sec{padding:11px}
 @media(max-width:480px){.grid{grid-template-columns:1fr 1fr}.big{font-size:21px}.card{padding:13px}.debt{gap:7px}.val{font-size:15px}h1{font-size:22px}header{padding:13px 16px 10px}.nav{top:66px}}
-.hist{font-size:14px;padding:8px 0;border-bottom:1px solid #eef3f0;display:flex;justify-content:space-between;gap:8px}
+.histfilt{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.histfilt button{flex:1;padding:11px 6px}.histfilt button.on{background:#b45309;color:#fff;box-shadow:inset 0 0 0 2px #7c2d12}.histdia{margin-top:14px;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px}.histdia .hist:last-child{border-bottom:0}.hist{font-size:14px;padding:8px 0;border-bottom:1px solid #eef3f0;display:flex;justify-content:space-between;gap:8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:#12352a;color:#fff;padding:12px 18px;border-radius:99px;display:none;z-index:30;font-weight:700;max-width:92vw;text-align:center}
 .parcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:4px}.parcgrid button{padding:13px 4px;font-size:17px}.parcgrid button.on{background:#0b6e4f;color:#fff;box-shadow:inset 0 0 0 2px #083f2e}.autoVenc{background:#e2efe8;border-radius:12px;padding:11px 12px;margin-top:12px;font-size:14px}
 @media(min-width:640px){.modal{align-items:center}.sheet{border-radius:20px}}
@@ -146,6 +146,41 @@ function previsaoTermino(faltaTotal,metaDia,base){base=base||hoje();
  if(out.ritmo>0){out.dias=Math.ceil(faltaTotal/out.ritmo);out.data=addDias(base,out.dias)}
  if(metaDia>0){out.diasMeta=Math.ceil(faltaTotal/metaDia);out.dataMeta=addDias(base,out.diasMeta)}
  return out}
+
+/* histórico de gastos: filtro por pessoa/período e agrupado por dia */
+let histGastoPessoa='',histGastoPeriodo='todos';
+function filtrarHistoricoGastos(pessoa){histGastoPessoa=['Brendo','Carla'].includes(pessoa)?pessoa:'';render()}
+function filtrarHistoricoPeriodo(periodo){histGastoPeriodo=['hoje','7','30'].includes(periodo)?periodo:'todos';render()}
+function historicoGastosHTML(){
+ const corte=histGastoPeriodo==='hoje'?hoje():histGastoPeriodo==='7'?addDias(hoje(),-6):histGastoPeriodo==='30'?addDias(hoje(),-29):'';
+ const noPeriodo=S.ganhos.filter(g=>g.tipo==='gasto'&&g.data&&(!corte||g.data>=corte)&&g.data<=hoje());
+ const filtrados=noPeriodo.filter(g=>!histGastoPessoa||g.pessoa===histGastoPessoa)
+  .sort((a,b)=>b.data.localeCompare(a.data)||(b.ts||0)-(a.ts||0));
+ const totalPessoa=p=>noPeriodo.filter(g=>g.pessoa===p).reduce((a,g)=>a+g.valor,0);
+ const totalFiltrado=filtrados.reduce((a,g)=>a+g.valor,0);
+ const dias={};filtrados.forEach(g=>{(dias[g.data]=dias[g.data]||[]).push(g)});
+ const rotuloDia=d=>d===hoje()?'Hoje — '+fmtD(d):d===addDias(hoje(),-1)?'Ontem — '+fmtD(d):fmtD(d);
+ const grupos=Object.keys(dias).sort().reverse().map(d=>{
+  const itens=dias[d],tot=itens.reduce((a,g)=>a+g.valor,0);
+  const tb=itens.filter(g=>g.pessoa==='Brendo').reduce((a,g)=>a+g.valor,0);
+  const tc=itens.filter(g=>g.pessoa==='Carla').reduce((a,g)=>a+g.valor,0);
+  return `<div class="histdia"><div class="hist"><span><b>📅 ${rotuloDia(d)}</b><br><span class="sub">Brendo ${R$(tb)} • Carla ${R$(tc)} • ${itens.length} lançamento${itens.length===1?'':'s'}</span></span><b>−${R$(tot)}</b></div>`+
+   itens.map(g=>`<div class="hist"><span>💸 <b>${esc(g.pessoa||'Sem pessoa')}</b>${g.obs?' • '+esc(g.obs):''}</span><b>−${R$(g.valor)}</b></div>`).join('')+'</div>'}).join('');
+ return `<h3 style="margin:4px 0 2px">💸 Gastos por pessoa e por dia</h3>
+<p class="sub">Toque numa pessoa pra filtrar. No período escolhido: Brendo <b>${R$(totalPessoa('Brendo'))}</b> • Carla <b>${R$(totalPessoa('Carla'))}</b>.</p>
+<div class="histfilt">
+<button type="button" class="sec${!histGastoPessoa?' on':''}" onclick="filtrarHistoricoGastos('')">Todos</button>
+<button type="button" class="sec${histGastoPessoa==='Brendo'?' on':''}" onclick="filtrarHistoricoGastos('Brendo')">Brendo</button>
+<button type="button" class="sec${histGastoPessoa==='Carla'?' on':''}" onclick="filtrarHistoricoGastos('Carla')">Carla</button></div>
+<label class="sub" for="histGastoPeriodo"><b>Período</b></label>
+<select id="histGastoPeriodo" onchange="filtrarHistoricoPeriodo(this.value)">
+<option value="todos"${histGastoPeriodo==='todos'?' selected':''}>Todos os dias</option>
+<option value="hoje"${histGastoPeriodo==='hoje'?' selected':''}>Hoje</option>
+<option value="7"${histGastoPeriodo==='7'?' selected':''}>Últimos 7 dias</option>
+<option value="30"${histGastoPeriodo==='30'?' selected':''}>Últimos 30 dias</option></select>
+<p class="sub" style="margin-top:8px">${filtrados.length} gasto${filtrados.length===1?'':'s'} em ${Object.keys(dias).length} dia${Object.keys(dias).length===1?'':'s'}${histGastoPessoa?' de '+esc(histGastoPessoa):''} • total <b>−${R$(totalFiltrado)}</b></p>`+
+ (grupos||'<p class="sub">Nenhum gasto nesse filtro. Lance em 💸 Gasto, nos botões de baixo.</p>');
+}
 function render(){
  const tot=S.dividas.reduce((a,d)=>a+d.valor,0),pg=S.dividas.reduce((a,d)=>a+(d.pago||0),0),fl=tot-pg;
  const pct=tot?Math.min(100,pg/tot*100):0;
@@ -205,7 +240,7 @@ function render(){
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
   +'<p class="sub">Saldos de 28/12, atualizados ao lançar compra à vista na conta. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
- document.getElementById('historico').innerHTML=hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>';
+ document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
 }
 /* modal + voltar do celular */
 let modalAberto=false;
