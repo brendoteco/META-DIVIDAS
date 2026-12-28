@@ -394,7 +394,7 @@ function render(){
  document.getElementById('lista').innerHTML=[...S.dividas].filter(d=>!f||d.pessoa===f).sort((a,b)=>a.venc.localeCompare(b.venc)).map(linha).join('')||'<p class="sub">Nenhuma dívida.</p>';
  document.getElementById('saldos').innerHTML=S.saldos.map((s,i)=>`<div class="hist"><span>${esc(s.n)}</span><span><b>${R$(s.s)}${s.c!=null?' • crédito livre '+R$(s.c):''}</b> <button class="sec" onclick="abrirSaldo(${i})" aria-label="Corrigir saldo ${esc(s.n)}">✏️</button></span></div>`).join('')
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
-  +'<p class="sub">Saldo desconta sozinho ao pagar dívida, lançar gasto na conta ou compra à vista. ✏️ corrige o saldo na mão. Não usar o crédito livre — é ele que vira dívida nova.</p>';
+  +'<p class="sub">Saldo soma sozinho ao lançar ganho do Uber/pizzaria na conta, e desconta ao pagar dívida, lançar gasto na conta ou compra à vista. ✏️ corrige o saldo na mão. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
  document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
 }
@@ -407,12 +407,30 @@ function fecharModal(viaVoltar){document.getElementById('modal').classList.remov
 window.addEventListener('popstate',()=>{if(modalAberto)fecharModal(true)});
 document.getElementById('modal').addEventListener('click',e=>{if(e.target.id==='modal')fecharModal()});
 const num=v=>{const n=parseFloat(String(v).replace(/\./g,'').replace(',','.'));return isNaN(n)?0:n};
-function abrirGanho(tipo){abrirModal(`<h2>${tipo==='uber'?'🚗 Ganho do Uber':'🍕 Lucro da pizzaria'}</h2>
-<label>Valor de hoje (R$)</label><input id="gv" inputmode="decimal" placeholder="Ex.: 180,00">
+/* ganho Uber/pizzaria: escolhe em qual conta entrou e o saldo soma na hora */
+function contaGanho(){const el=document.getElementById('gconta');
+ if(!el||el.value==='fora')return null;
+ const i=parseInt(el.value,10);return S.saldos[isNaN(i)?0:i]||null}
+function previaGanho(){const el=document.getElementById('gprevia');if(!el)return;
+ const v=num(document.getElementById('gv').value),c=contaGanho();
+ el.innerHTML=v>0?(c?'Entra <b>'+R$(v)+'</b> em <b>'+esc(c.n)+'</b> agora: saldo fica <b>'+R$(c.s+v)+'</b>.'
+  :'Dinheiro fora das contas: <b>nenhum saldo soma</b> (o ganho continua contando na meta).')
+  :'Escolha em qual conta entrou o valor — o saldo soma na hora.'}
+function abrirGanho(tipo){let padrao=S.saldos.findIndex(x=>x.n.startsWith('Brendo •'));if(padrao<0)padrao=0;
+ abrirModal(`<h2>${tipo==='uber'?'🚗 Ganho do Uber':'🍕 Lucro da pizzaria'}</h2>
+<label>Valor de hoje (R$)</label><input id="gv" inputmode="decimal" placeholder="Ex.: 180,00" oninput="previaGanho()">
+<label>Entrou em qual conta</label><select id="gconta" onchange="previaGanho()">${S.saldos.map((x,i)=>'<option value="'+i+'"'+(i===padrao?' selected':'')+'>'+esc(x.n)+' — saldo '+R$(x.s)+'</option>').join('')}
+<option value="fora">💵 Dinheiro fora das contas — não soma no saldo</option></select>
+<p class="sub" id="gprevia"></p>
 <div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
-<button onclick="salvarGanho('${tipo}')">Salvar</button></div>`)}
-function salvarGanho(tipo){const v=num(document.getElementById('gv').value);if(v<=0)return toast('Digite o valor');
- S.ganhos.push({id:id(),tipo,valor:v,data:hoje(),ts:Date.now()});salvar();fecharModal();render();toast('✅ Lançado '+R$(v))}
+<button onclick="salvarGanho('${tipo}')">Salvar</button></div>`);previaGanho()}
+function salvarGanho(tipo){const v=Math.round(num(document.getElementById('gv').value)*100)/100;if(v<=0)return toast('Digite o valor');
+ const c=contaGanho();
+ if(c){c.s=Math.round((c.s+v)*100)/100;tocar(c)}
+ S.ganhos.push({id:id(),tipo,valor:v,data:hoje(),ts:Date.now(),
+  obs:c?'entrou em '+c.n:'dinheiro fora das contas'});
+ salvar();fecharModal();render();
+ toast('✅ Lançado '+R$(v)+(c?' — entrou em '+c.n+', saldo '+R$(c.s):' — sem somar no saldo'))}
 /* pagar dívida: escolhe de qual conta saiu e o saldo desconta na hora */
 let pagarId=null;
 function contaPagar(){const el=document.getElementById('pconta');
