@@ -8,7 +8,7 @@ h1{margin:0;font-size:24px}header p{margin:4px 0 0;opacity:.9;font-size:14px}
 main{max-width:860px;margin:auto;padding:14px 12px 90px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 2px 10px #0001;margin-bottom:12px}.big{font-size:26px;font-weight:800}.lab{font-size:13px;color:#5b7268}
 .bar{height:14px;background:#dcebe3;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#16a34a,#f59e0b);border-radius:99px;transition:width .4s}
-button{border:0;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:700;cursor:pointer;background:#0b6e4f;color:#fff}button.sec{background:#e2efe8;color:#0b4d37}button.warn{background:#b91c1c}button:active{transform:scale(.98)}
+button{border:0;border-radius:12px;padding:12px 14px;font-size:16px;font-weight:700;cursor:pointer;background:#0b6e4f;color:#fff}button.sec{background:#e2efe8;color:#0b4d37}button.gasto{background:#b45309}button.warn{background:#b91c1c}button:active{transform:scale(.98)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.debt{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #e5efe9}.debt:last-child{border:0}
 .debt .info{flex:1;min-width:0}.debt b{font-size:16px}.sub{font-size:13px;color:#5b7268}.val{font-weight:800;white-space:nowrap}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700;background:#e2efe8}.pill.red{background:#fee2e2;color:#991b1b}.pill.amber{background:#fef3c7;color:#92400e}.pill.green{background:#dcfce7;color:#166534}
@@ -28,6 +28,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 <div class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
 <div class="row" style="margin-top:12px"><button onclick="abrirGanho('uber')">🚗 Ganhei no Uber</button><button onclick="abrirGanho('pizzaria')">🍕 Lucro da pizzaria</button></div>
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirCompra()">🛒 Compra da pizzaria</button></div>
+<div class="row" style="margin-top:8px"><button class="gasto" onclick="abrirGasto()">💸 Gastos diários — Brendo e Carla</button></div>
 <p class="sub">Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></div>
 <div class="card"><h2>🏠 Contas do mês — casa + pizzaria</h2><div id="contas"></div>
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirConta()">➕ Nova conta mensal</button></div>
@@ -113,7 +114,13 @@ function sincronizarConta(c){
 function render(){
  const tot=S.dividas.reduce((a,d)=>a+d.valor,0),pg=S.dividas.reduce((a,d)=>a+(d.pago||0),0),fl=tot-pg;
  const pct=tot?Math.min(100,pg/tot*100):0;
- const ganhosHoje=S.ganhos.filter(g=>g.data===hoje()).reduce((a,g)=>a+g.valor,0);
+ const ganhosHoje=S.ganhos.filter(g=>g.data===hoje()&&(g.tipo==='uber'||g.tipo==='pizzaria')).reduce((a,g)=>a+g.valor,0);
+ const gastosHoje=S.ganhos.filter(g=>g.data===hoje()&&g.tipo==='gasto');
+ const gastoHoje=gastosHoje.reduce((a,g)=>a+g.valor,0);
+ const gastoBrendo=gastosHoje.filter(g=>g.pessoa==='Brendo').reduce((a,g)=>a+g.valor,0);
+ const gastoCarla=gastosHoje.filter(g=>g.pessoa==='Carla').reduce((a,g)=>a+g.valor,0);
+ const gastoContaHoje=gastosHoje.filter(g=>g.forma==='conta').reduce((a,g)=>a+g.valor,0);
+ const liquidoHoje=ganhosHoje-gastoContaHoje;
  const uberHoje=S.ganhos.filter(g=>g.data===hoje()&&g.tipo==='uber').reduce((a,g)=>a+g.valor,0);
  const pizzaHoje=S.ganhos.filter(g=>g.data===hoje()&&g.tipo==='pizzaria').reduce((a,g)=>a+g.valor,0);
  // meta: tudo que vence nos próximos 30 dias (inclui vencidas) dividido pelos dias até o último vencimento do bloco, mínimo 1
@@ -121,14 +128,15 @@ function render(){
  const bloco=S.dividas.filter(d=>falta(d)>0&&new Date(d.venc+'T12:00')<=lim);
  const somaBloco=bloco.reduce((a,d)=>a+falta(d),0);
  const metaDia=somaBloco?Math.ceil(somaBloco/30):0;
- const faltaHoje=Math.max(0,metaDia-ganhosHoje);
+ const faltaHoje=Math.max(0,metaDia-liquidoHoje);
  document.getElementById('resumo').innerHTML=`
  <div class="card"><div class="lab">Falta pagar no total</div><div class="big">${R$(fl)}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="sub">${pct.toFixed(1)}% quitado • já pago ${R$(pg)} de ${R$(tot)}</div></div>
  <div class="card"><div class="lab">Meta por dia (próx. 30 dias)</div><div class="big">${R$(metaDia)}</div><div class="sub">${R$(somaBloco)} vencendo em 30 dias</div></div>
- <div class="card"><div class="lab">Ganho de hoje</div><div class="big">${R$(ganhosHoje)}</div><div class="sub">🚗 Uber ${R$(uberHoje)} • 🍕 Pizzaria ${R$(pizzaHoje)}</div></div>`;
+ <div class="card"><div class="lab">Ganho de hoje</div><div class="big">${R$(ganhosHoje)}</div><div class="sub">🚗 Uber ${R$(uberHoje)} • 🍕 Pizzaria ${R$(pizzaHoje)}</div></div>
+ <div class="card"><div class="lab">💸 Gasto de hoje</div><div class="big">${R$(gastoHoje)}</div><div class="sub">Brendo ${R$(gastoBrendo)} • Carla ${R$(gastoCarla)}${gastoContaHoje?' • na conta abateu '+R$(gastoContaHoje)+' do ganho':''}</div></div>`;
  document.getElementById('metaHoje').innerHTML=metaDia===0?'<b>🎉 Nada vencendo nos próximos 30 dias!</b>':
-  faltaHoje>0?`<b>Faltam ${R$(faltaHoje)} hoje</b> pra bater a meta de ${R$(metaDia)}.<div class="bar"><i style="width:${Math.min(100,ganhosHoje/metaDia*100)}%"></i></div>`
-  :`<b>✅ Meta de hoje batida!</b> ${R$(ganhosHoje)} de ${R$(metaDia)}.<div class="bar"><i style="width:100%"></i></div>`;
+  faltaHoje>0?`<b>Faltam ${R$(faltaHoje)} hoje</b> pra bater a meta de ${R$(metaDia)}.${gastoContaHoje?' (ganho '+R$(ganhosHoje)+' − gasto na conta '+R$(gastoContaHoje)+' = '+R$(liquidoHoje)+')':''}<div class="bar"><i style="width:${Math.max(0,Math.min(100,liquidoHoje/metaDia*100))}%"></i></div>`
+  :`<b>✅ Meta de hoje batida!</b> ${R$(liquidoHoje)} de ${R$(metaDia)}.${gastoContaHoje?' (já abatido o gasto na conta de '+R$(gastoContaHoje)+')':''}<div class="bar"><i style="width:100%"></i></div>`;
  const contas=S.contas||[],totContas=contas.filter(c=>c.ativa&&c.valor>0).reduce((a,c)=>a+c.valor,0);
  document.getElementById('contas').innerHTML=contas.map(c=>{
   const proxC=[...S.dividas].filter(d=>d.contaId===c.id&&falta(d)>0).sort((x,y)=>x.venc.localeCompare(y.venc))[0];
@@ -149,7 +157,7 @@ function render(){
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
   +'<p class="sub">Saldos de 28/12, atualizados ao lançar compra à vista na conta. Não usar o crédito livre — é ele que vira dívida nova.</p>';
  const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
- document.getElementById('historico').innerHTML=hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria cartão':'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber ou 🍕 Pizzaria.</p>';
+ document.getElementById('historico').innerHTML=hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>';
 }
 /* modal + voltar do celular */
 let modalAberto=false;
@@ -296,5 +304,71 @@ function salvarCompra(){const o=document.getElementById('co').value.trim(),v=num
   obs:'🛒 compra pizzaria: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
  S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • '+pessoa+' '+banco+(n>1?' • '+n+'x':'')});
  salvar();fecharModal();render();toast(n>1?'🛒 Compra lançada: '+R$(v)+' em '+n+'x, uma parcela por mês':'🛒 Compra lançada: '+R$(v)+' na meta')}
+
+/* gastos diários Brendo e Carla: conta desconta saldo e abate o ganho de hoje; crédito vira fatura e entra na meta */
+let gastoPessoa='Brendo',gastoParcelas=1;
+function escolherGastoPessoa(p){gastoPessoa=p==='Carla'?'Carla':'Brendo';
+ document.querySelectorAll('.gdpbtn').forEach(b=>b.classList.toggle('on',b.dataset.p===gastoPessoa));
+ const ci=S.saldos.findIndex(x=>x.n.startsWith(gastoPessoa+' •'));
+ const sel=document.getElementById('gdconta');if(sel&&ci>=0)sel.value=String(ci);previaGasto()}
+function escolherGastoParcelas(n){gastoParcelas=Math.min(12,Math.max(1,n));
+ document.querySelectorAll('.gdparcbtn').forEach(b=>b.classList.toggle('on',+b.dataset.n===gastoParcelas));previaGasto()}
+function formaGasto(){const el=document.getElementById('gdforma');return el&&el.value==='credito'?'credito':'conta'}
+function contaGasto(){const el=document.getElementById('gdconta');const i=el?parseInt(el.value,10):0;
+ return S.saldos[isNaN(i)?0:i]||S.saldos[0]}
+function atualizarFormaGasto(){const credito=formaGasto()==='credito';
+ const a=document.getElementById('gdcredito'),b=document.getElementById('gdcontaWrap');
+ if(a)a.style.display=credito?'':'none';if(b)b.style.display=credito?'none':'';previaGasto()}
+function previaGasto(){const el=document.getElementById('gdprevia');if(!el)return;
+ const v=num(document.getElementById('gdvalor').value);
+ if(formaGasto()==='conta'){const c=contaGasto();
+  el.innerHTML=v>0&&c?'Sai <b>'+R$(v)+'</b> de <b>'+esc(c.n)+'</b> agora: saldo fica <b>'+R$(c.s-v)+'</b>'+(c.s-v<0?' ⚠️ negativo':'')+'. Abate do ganho de hoje na meta. Não vira dívida.'
+   :'Desconta do saldo da conta e abate do ganho de hoje na meta. Não vira dívida.';return}
+ const n=gastoParcelas,banco=document.getElementById('gdbanco').value;
+ const auto=vencimentoAutomatico(gastoPessoa,banco),venc=auto.data;
+ const av=document.getElementById('gdvencAuto');
+ if(av)av.innerHTML='📅 Vencimento automático: <b>'+esc(gastoPessoa)+' • '+esc(banco)+'</b>'+(auto.dia?' vence dia <b>'+auto.dia+'</b>':'')+(auto.fecha?' (fecha dia '+auto.fecha+')':'')+' — 1ª parcela em <b>'+fmtD(venc)+'</b>. Não precisa marcar data.';
+ if(v<=0){el.textContent='';return}
+ const ps=parcelasCompra(v,n);
+ el.innerHTML=n===1?'Cai <b>'+R$(v)+'</b> na fatura do '+esc(gastoPessoa)+', vencimento '+fmtD(venc)+', e entra na meta.'
+  :'Cai em <b>'+n+'x</b> na fatura do '+esc(gastoPessoa)+': '+ps.map((x,i)=>R$(x)+' em '+fmtD(addMeses(venc,i))).join(' • ')+'. Entra na meta.'}
+function abrirGasto(){gastoPessoa='Brendo';gastoParcelas=1;abrirModal(`<h2>💸 Gastos diários</h2>
+<p class="sub">O que você e a Carla gastam no dia a dia. Na conta desconta do saldo e abate do ganho de hoje. No crédito cai na fatura automática e entra na meta.</p>
+<label>Quem gastou (toque)</label><div class="row">
+<button type="button" class="sec parcbtn gdpbtn on" data-p="Brendo" onclick="escolherGastoPessoa('Brendo')">Brendo</button>
+<button type="button" class="sec parcbtn gdpbtn" data-p="Carla" onclick="escolherGastoPessoa('Carla')">Carla</button></div>
+<label>Com o que gastou</label><input id="gdoque" placeholder="Ex.: mercado, gasolina, farmácia, lanche">
+<label>Valor do gasto (R$)</label><input id="gdvalor" inputmode="decimal" placeholder="Ex.: 85,00" oninput="previaGasto()">
+<label>Como pagou</label><select id="gdforma" onchange="atualizarFormaGasto()">
+<option value="conta">💵 Conta/dinheiro — desconta do saldo</option>
+<option value="credito">💳 Cartão de crédito — cai na fatura</option></select>
+<div id="gdcontaWrap">
+<label>Sai de qual conta</label><select id="gdconta" onchange="previaGasto()">${S.saldos.map((x,i)=>'<option value="'+i+'">'+esc(x.n)+' — saldo '+R$(x.s)+'</option>').join('')}</select>
+</div>
+<div id="gdcredito" style="display:none">
+<label>Banco do cartão</label><select id="gdbanco" onchange="previaGasto()"><option>Nubank</option><option>Neon</option><option>BV</option><option>Itaú</option><option>Magalu</option><option>Outro</option></select>
+<label>Em quantas vezes (toque)</label><div class="parcgrid">${Array.from({length:12},(_,i)=>'<button type="button" class="sec parcbtn gdparcbtn'+(i===0?' on':'')+'" data-n="'+(i+1)+'" onclick="escolherGastoParcelas('+(i+1)+')">'+(i+1)+'x</button>').join('')}</div>
+<div class="autoVenc" id="gdvencAuto"></div>
+</div>
+<p class="sub" id="gdprevia"></p>
+<div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
+<button class="gasto" onclick="salvarGasto()">Lançar gasto</button></div>`);atualizarFormaGasto()}
+function salvarGasto(){const o=document.getElementById('gdoque').value.trim(),v=num(document.getElementById('gdvalor').value);
+ if(!o||v<=0)return toast('Preencha com o que gastou e o valor');
+ if(formaGasto()==='conta'){const c=contaGasto();if(!c)return toast('Escolha a conta');
+  c.s=Math.round((c.s-v)*100)/100;
+  S.ganhos.push({id:id(),tipo:'gasto',pessoa:gastoPessoa,forma:'conta',valor:v,data:hoje(),ts:Date.now(),
+   obs:o+' • conta • '+c.n});
+  salvar();fecharModal();render();
+  return toast('💸 Gasto do '+gastoPessoa+': '+R$(v)+' saiu de '+c.n+' (saldo '+R$(c.s)+')')}
+ const banco=document.getElementById('gdbanco').value,n=gastoParcelas,grupo=id();
+ const venc=vencimentoAutomatico(gastoPessoa,banco).data;
+ parcelasCompra(v,n).forEach((valor,i)=>{S.dividas.push({id:id(),pessoa:gastoPessoa,banco,venc:addMeses(venc,i),valor,pago:0,grupo,
+  obs:'💸 gasto diário: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
+ S.ganhos.push({id:id(),tipo:'gasto',pessoa:gastoPessoa,forma:'credito',valor:v,data:hoje(),ts:Date.now(),
+  obs:o+' • crédito '+banco+(n>1?' • '+n+'x':'')});
+ salvar();fecharModal();render();
+ toast(n>1?'💸 Gasto no crédito: '+R$(v)+' em '+n+'x na fatura do '+gastoPessoa:'💸 Gasto no crédito: '+R$(v)+' na fatura do '+gastoPessoa)}
+
 garantirContas();if(gerarOcorrenciasContas())salvar();render();puxar();setInterval(puxar,30000);
 </script></body></html>
