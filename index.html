@@ -18,6 +18,7 @@ h2{margin:4px 0 10px;font-size:19px}input,select{width:100%;padding:12px;border:
 .fab{position:fixed;left:12px;right:12px;bottom:12px;max-width:836px;margin:auto;display:flex;gap:8px;z-index:6}.fab button{flex:1;box-shadow:0 4px 16px #0003;padding:15px}
 .hist{font-size:14px;padding:8px 0;border-bottom:1px solid #eef3f0;display:flex;justify-content:space-between;gap:8px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:#12352a;color:#fff;padding:12px 18px;border-radius:99px;display:none;z-index:30;font-weight:700;max-width:92vw;text-align:center}
+.parcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:4px}.parcgrid button{padding:13px 4px;font-size:17px}.parcgrid button.on{background:#0b6e4f;color:#fff;box-shadow:inset 0 0 0 2px #083f2e}.autoVenc{background:#e2efe8;border-radius:12px;padding:11px 12px;margin-top:12px;font-size:14px}
 @media(min-width:640px){.modal{align-items:center}.sheet{border-radius:20px}}
 </style></head><body>
 <header><h1>🎯 Meta Dívidas</h1><p>Brendo + Carla • Uber + Pizzaria • <span id="sync">sincronizando…</span></p></header>
@@ -226,8 +227,24 @@ function addMeses(data,m){const[a,mes,dia]=data.split('-').map(Number);const bas
  return base.getFullYear()+'-'+String(base.getMonth()+1).padStart(2,'0')+'-'+String(Math.min(dia,ultimo)).padStart(2,'0')}
 function parcelasCompra(v,n){const cents=Math.round(v*100),base=Math.floor(cents/n),resto=cents-base*n;
  return Array.from({length:n},(_,i)=>(base+(i<resto?1:0))/100)}
-function qtdParcelas(){const el=document.getElementById('cparc');const n=el?parseInt(el.value,10):1;
- return isNaN(n)?1:Math.min(24,Math.max(1,n))}
+let compraParcelas=1;
+function qtdParcelas(){return Math.min(12,Math.max(1,compraParcelas||1))}
+function escolherParcelas(n){compraParcelas=Math.min(12,Math.max(1,n));
+ document.querySelectorAll('.parcbtn').forEach(b=>b.classList.toggle('on',+b.dataset.n===compraParcelas));previaCompra()}
+/* vencimentos conhecidos dos cartões: dia = vencimento da fatura; fecha = fechamento (quando conhecido) */
+const VENC_CARTOES={'Brendo|Nubank':{dia:1,fecha:25},'Brendo|Neon':{dia:4},
+ 'Carla|BV':{dia:15},'Carla|Neon':{dia:25},'Carla|Itaú':{dia:15},'Carla|Magalu':{dia:16},'Carla|Nubank':{dia:15}};
+function vencimentoAutomatico(pessoa,banco,base){base=base||hoje();
+ const[a,m,d]=base.split('-').map(Number),cfg=VENC_CARTOES[pessoa+'|'+banco];
+ if(cfg&&cfg.fecha){let aa=a,mm=m+(d>cfg.fecha?2:1);while(mm>12){mm-=12;aa++}
+  return{data:dataMesDia(aa,mm,cfg.dia),dia:cfg.dia,fecha:cfg.fecha}}
+ if(cfg){let aa=a,mm=m+(d>=cfg.dia?1:0);if(mm>12){mm-=12;aa++}
+  return{data:dataMesDia(aa,mm,cfg.dia),dia:cfg.dia}}
+ const existente=S.dividas.filter(x=>x.pessoa===pessoa&&x.banco===banco&&x.venc>=base)
+  .sort((x,y)=>x.venc.localeCompare(y.venc))[0];
+ if(existente)return{data:existente.venc,dia:+existente.venc.slice(8,10)};
+ const dt=new Date(base+'T12:00');dt.setDate(dt.getDate()+30);
+ return{data:dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'),dia:null}}
 function formaCompra(){const el=document.getElementById('cforma');return el&&el.value==='conta'?'conta':'credito'}
 function contaCompra(){const el=document.getElementById('cconta');const i=el?parseInt(el.value,10):0;
  return S.saldos[isNaN(i)?0:i]||S.saldos[0]}
@@ -239,12 +256,15 @@ function previaCompra(){const el=document.getElementById('cprevia');if(!el)retur
  if(formaCompra()==='conta'){const c=contaCompra();
   el.innerHTML=v>0&&c?'Sai <b>'+R$(v)+'</b> de <b>'+esc(c.n)+'</b> agora: saldo fica <b>'+R$(c.s-v)+'</b>'+(c.s-v<0?' ⚠️ negativo':'')+'. Não vira dívida.'
    :'Desconta do saldo da conta escolhida. Não vira dívida.';return}
- const n=qtdParcelas(),venc=document.getElementById('cvenc').value;
- if(v<=0||!venc){el.textContent='';return}
+ const n=qtdParcelas(),pessoa=document.getElementById('cp').value,banco=document.getElementById('cb').value;
+ const auto=vencimentoAutomatico(pessoa,banco),venc=auto.data;
+ const av=document.getElementById('cvencAuto');
+ if(av)av.innerHTML='📅 Vencimento automático: <b>'+esc(pessoa)+' • '+esc(banco)+'</b>'+(auto.dia?' vence dia <b>'+auto.dia+'</b>':'')+(auto.fecha?' (fecha dia '+auto.fecha+')':'')+' — 1ª parcela em <b>'+fmtD(venc)+'</b>. Não precisa marcar data.';
+ if(v<=0){el.textContent='';return}
  const ps=parcelasCompra(v,n);
  el.innerHTML=n===1?'Cai <b>'+R$(v)+'</b> na fatura, vencimento '+fmtD(venc)+'.'
   :'Cai em <b>'+n+'x</b>: '+ps.map((x,i)=>R$(x)+' em '+fmtD(addMeses(venc,i))).join(' • ')+'.'}
-function abrirCompra(){abrirModal(`<h2>🛒 Compra da pizzaria</h2>
+function abrirCompra(){compraParcelas=1;abrirModal(`<h2>🛒 Compra da pizzaria</h2>
 <p class="sub">No crédito vira dívida e conta na meta (parcelado cai uma parcela por mês). À vista no dinheiro/conta desconta do saldo do banco escolhido.</p>
 <label>O que comprou</label><input id="co" placeholder="Ex.: mussarela, caixa de pizza, gás">
 <label>Valor total da compra (R$)</label><input id="cv" inputmode="decimal" placeholder="Ex.: 350,00" oninput="previaCompra()">
@@ -252,10 +272,10 @@ function abrirCompra(){abrirModal(`<h2>🛒 Compra da pizzaria</h2>
 <option value="credito">💳 Cartão de crédito</option>
 <option value="conta">💵 À vista — dinheiro/conta (desconta do saldo)</option></select>
 <div id="ccredito">
-<label>Em quantas vezes</label><select id="cparc" onchange="previaCompra()">${Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'x'+(i===0?' (à vista no crédito)':'')+'</option>').join('')}</select>
-<label>Cartão de quem</label><select id="cp"><option>Brendo</option><option>Carla</option></select>
-<label>Banco do cartão</label><select id="cb"><option>Nubank</option><option>Neon</option><option>BV</option><option>Itaú</option><option>Magalu</option><option>Outro</option></select>
-<label>Vence a 1ª parcela em (fatura)</label><input id="cvenc" type="date" value="${hoje()}" onchange="previaCompra()">
+<label>Em quantas vezes (toque)</label><div class="parcgrid">${Array.from({length:12},(_,i)=>'<button type="button" class="sec parcbtn'+(i===0?' on':'')+'" data-n="'+(i+1)+'" onclick="escolherParcelas('+(i+1)+')">'+(i+1)+'x</button>').join('')}</div>
+<label>Cartão de quem</label><select id="cp" onchange="previaCompra()"><option>Brendo</option><option>Carla</option></select>
+<label>Banco do cartão</label><select id="cb" onchange="previaCompra()"><option>Nubank</option><option>Neon</option><option>BV</option><option>Itaú</option><option>Magalu</option><option>Outro</option></select>
+<div class="autoVenc" id="cvencAuto"></div>
 </div>
 <div id="ccontaWrap" style="display:none">
 <label>Sai de qual conta</label><select id="cconta" onchange="previaCompra()">${S.saldos.map((x,i)=>'<option value="'+i+'">'+esc(x.n)+' — saldo '+R$(x.s)+'</option>').join('')}</select>
@@ -270,8 +290,8 @@ function salvarCompra(){const o=document.getElementById('co').value.trim(),v=num
   S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • à vista conta • '+c.n});
   salvar();fecharModal();render();
   return toast('💵 Compra à vista: '+R$(v)+' saiu de '+c.n+' (saldo '+R$(c.s)+')')}
- const venc=document.getElementById('cvenc').value;if(!venc)return toast('Preencha o vencimento da fatura');
  const pessoa=document.getElementById('cp').value,banco=document.getElementById('cb').value,n=qtdParcelas(),grupo=id();
+ const venc=vencimentoAutomatico(pessoa,banco).data;
  parcelasCompra(v,n).forEach((valor,i)=>{S.dividas.push({id:id(),pessoa,banco,venc:addMeses(venc,i),valor,pago:0,grupo,
   obs:'🛒 compra pizzaria: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
  S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • '+pessoa+' '+banco+(n>1?' • '+n+'x':'')});
