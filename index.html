@@ -51,7 +51,7 @@ const DB='https://pizza-perfect-de5ba-default-rtdb.firebaseio.com/metaDividas/es
 const LS='metaDividas_v1';
 let seq=0;const id=()=>'d'+(++seq)+'_'+Math.random().toString(36).slice(2,7);
 function D(pessoa,banco,venc,valor,obs){return{id:id(),pessoa,banco,venc,valor,pago:0,obs:obs||''}}
-function inicial(){seq=0;return{atualizado:Date.now(),carroDez29:true,ganhos:[],dividas:[
+function inicial(){seq=0;return{atualizado:Date.now(),rev:0,excluidos:{},carroDez29:true,ganhos:[],dividas:[
 D('Brendo','Nubank','2027-01-04',3236.57),D('Brendo','Nubank','2027-02-01',1418.06),D('Brendo','Nubank','2027-03-01',116.24,'fechamento dia 25'),
 D('Brendo','Neon','2027-01-04',787.93),D('Brendo','Neon','2027-02-04',342.77),D('Brendo','Neon','2027-03-04',80),
 D('Brendo','Carro','2026-12-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-01-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-02-28',1503),D('Brendo','Carro','2027-03-29',1503),
@@ -72,7 +72,8 @@ D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94)
 ],saldos:[
 {n:'Brendo • Nubank',s:13.21,c:668.03},{n:'Brendo • Neon',s:11.06,c:235.28},
 {n:'Carla • BV',s:1824.69,c:null},{n:'Carla • Nubank',s:75.54,c:null},{n:'Carla • Neon',s:50,c:null}]}}
-let S;try{S=JSON.parse(localStorage.getItem(LS))||inicial()}catch(e){S=inicial()}
+let S,tinhaLocal=false;try{const bruto=localStorage.getItem(LS);if(bruto){S=JSON.parse(bruto);tinhaLocal=!!(S&&S.dividas)}}catch(e){}
+if(!S||!S.dividas)S=inicial()
 function garantirCarroDez29(){if(S.carroDez29)return false;S.carroDez29=true;if(!S.dividas.some(d=>d.pessoa==='Brendo'&&d.banco==='Carro'&&d.venc==='2026-12-29'))S.dividas.push({id:id(),pessoa:'Brendo',banco:'Carro',venc:'2026-12-29',valor:1503,pago:0,obs:'vence todo dia 29'});return true}
 function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;if(!S.saldos.some(x=>x.n==='Carla • BV'))S.saldos.splice(2,0,{n:'Carla • BV',s:1824.69,c:null})}garantirSaldos();garantirCarroDez29();
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -81,11 +82,162 @@ const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
 const falta=d=>Math.max(0,d.valor-(d.pago||0));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
-let saveT;function salvar(){S.atualizado=Date.now();localStorage.setItem(LS,JSON.stringify(S));clearTimeout(saveT);saveT=setTimeout(()=>{fetch(DB,{method:'PUT',body:JSON.stringify(S)}).then(()=>syncOk()).catch(()=>syncOk(false))},400)}
-function syncOk(ok=true){document.getElementById('sync').textContent=ok?'sincronizado ✓':'salvo neste celular'}
-async function puxar(){garantirContas();const migrouCarro=garantirCarroDez29();if(gerarOcorrenciasContas()){salvar();render()}try{const r=await fetch(DB+'?t='+Date.now());const c=await r.json();
- if(c&&c.dividas&&(c.atualizado||0)>(S.atualizado||0)){S=c;garantirSaldos();garantirContas();const gerou=gerarOcorrenciasContas()||garantirCarroDez29();localStorage.setItem(LS,JSON.stringify(S));render();if(gerou)salvar()}
- else if(!c){await fetch(DB,{method:'PUT',body:JSON.stringify(S)})}else if(migrouCarro){salvar();render()}syncOk()}catch(e){syncOk(false)}}
+/* ===== sincronização em tempo real entre celulares =====
+   Antes: só puxava a cada 30s (celular em segundo plano nem isso), sem reenvio
+   se o envio falhasse, e quem salvava por último com a tela velha apagava a
+   configuração feita no outro celular. Agora: stream ao vivo do Firebase +
+   revisão (rev) + mescla por item + reenvio automático até confirmar. */
+const LS_SYNC='metaDividas_sync_v1';
+let syncMeta={dev:'',baseRev:null,pendente:false};
+try{syncMeta=Object.assign(syncMeta,JSON.parse(localStorage.getItem(LS_SYNC))||{})}catch(e){}
+function gravarSyncMeta(){try{localStorage.setItem(LS_SYNC,JSON.stringify(syncMeta))}catch(e){}}
+if(!syncMeta.dev){syncMeta.dev='cel'+Math.random().toString(36).slice(2,10);gravarSyncMeta()}
+function gravarLocal(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+function tocar(o){if(o)o._ts=Date.now();return o}
+function marcarExcluido(idItem){if(!S.excluidos||typeof S.excluidos!=='object')S.excluidos={};S.excluidos[idItem]=Date.now()}
+function syncOk(ok=true,txt){const el=document.getElementById('sync');
+ if(el)el.textContent=txt||(ok?'sincronizado ✓':'salvo neste celular — envia sozinho quando voltar a internet')}
+function horaAgora(){return new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
+/* mescla: nada que foi configurado/lançado num celular some por causa do outro */
+function escolherItem(local,nuvem,tipo){
+ if(!local)return nuvem;if(!nuvem)return local;
+ const tl=local._ts||0,tn=nuvem._ts||0;
+ if(tl!==tn)return tl>tn?local:nuvem;
+ if(tipo==='conta'){const cl=(local.valor>0&&local.dia)?1:0,cn=(nuvem.valor>0&&nuvem.dia)?1:0;
+  if(cl!==cn)return cl>cn?local:nuvem}
+ if(tipo==='divida'&&(local.pago||0)!==(nuvem.pago||0))return (local.pago||0)>(nuvem.pago||0)?local:nuvem;
+ return nuvem}
+function mesclarEstados(local,nuvem){
+ const out=Object.assign({},nuvem,local);
+ out.excluidos=Object.assign({},nuvem.excluidos||{},local.excluidos||{});
+ const mortos=out.excluidos;
+ const unir=(listaLocal,listaNuvem,tipo)=>{const m={};
+  (listaNuvem||[]).forEach(x=>{if(x&&x.id)m[x.id]=x});
+  (listaLocal||[]).forEach(x=>{if(x&&x.id)m[x.id]=m[x.id]?escolherItem(x,m[x.id],tipo):x});
+  return Object.values(m).filter(x=>!mortos[x.id])};
+ let dividas=unir(local.dividas,nuvem.dividas,'divida').map(d=>{
+  const dl=(local.dividas||[]).find(x=>x.id===d.id),dn=(nuvem.dividas||[]).find(x=>x.id===d.id);
+  return dl&&dn?Object.assign({},d,{pago:Math.max(dl.pago||0,dn.pago||0)}):d});
+ /* mesma conta mensal gerada nos dois celulares = uma só; conta excluída não deixa vencimento órfão */
+ const porContaMes={};dividas=dividas.filter(d=>{
+  if(d.contaId&&mortos[d.contaId]&&!(d.pago>0))return false;
+  if(d.contaId&&d.mesRef){const k=d.contaId+'|'+d.mesRef;
+   if(porContaMes[k]){const atual=porContaMes[k];
+    porContaMes[k]=Object.assign({},escolherItem(d,atual,'divida'),{pago:Math.max(d.pago||0,atual.pago||0)});
+    return false}
+   porContaMes[k]=d}
+  return true}).map(d=>(d.contaId&&d.mesRef)?porContaMes[d.contaId+'|'+d.mesRef]:d);
+ out.dividas=dividas;
+ out.contas=unir(local.contas,nuvem.contas,'conta');
+ out.ganhos=unir(local.ganhos,nuvem.ganhos,'ganho');
+ const saldos={};(nuvem.saldos||[]).forEach(x=>{if(x&&x.n)saldos[x.n]=x});
+ (local.saldos||[]).forEach(x=>{if(x&&x.n)saldos[x.n]=saldos[x.n]?escolherItem(x,saldos[x.n],'saldo'):x});
+ out.saldos=Object.values(saldos);
+ out.carroDez29=!!(local.carroDez29||nuvem.carroDez29);
+ out.rev=Math.max(local.rev||0,nuvem.rev||0);
+ return out}
+let saveT,enviarT,envioEmCurso=false,streamAtivo=false;
+function salvar(){S.atualizado=Date.now();tinhaLocal=true;syncMeta.pendente=true;
+ gravarSyncMeta();gravarLocal();syncOk(true,'salvando nos outros celulares…');
+ clearTimeout(saveT);saveT=setTimeout(enviar,250)}
+async function enviar(){
+ if(envioEmCurso||!syncMeta.pendente)return;
+ envioEmCurso=true;clearTimeout(enviarT);
+ try{
+  for(let volta=0;volta<5&&syncMeta.pendente;volta++){
+   let nuvem=null,leu=false;
+   const r=await fetch(DB+'?t='+Date.now(),{cache:'no-store'});
+   if(!r.ok)throw new Error('ler nuvem');
+   nuvem=await r.json();leu=true;
+   if(leu&&nuvem&&nuvem.dividas){
+    if(!tinhaLocal){adotarNuvem(nuvem);break}
+    if((syncMeta.baseRev==null||(nuvem.rev||0)!==syncMeta.baseRev)&&nuvem.origem!==syncMeta.dev){
+     S=mesclarEstados(S,nuvem);garantirSaldos();garantirContas();
+     gerarOcorrenciasContas();garantirCarroDez29();render()}}
+   S.rev=Math.max(S.rev||0,(nuvem&&nuvem.rev)||0,syncMeta.baseRev||0)+1;
+   S.origem=syncMeta.dev;S.atualizado=Date.now();
+   const marca=S.atualizado,corpo=JSON.stringify(S);
+   const rp=await fetch(DB,{method:'PUT',headers:{'Content-Type':'application/json'},body:corpo});
+   if(!rp.ok)throw new Error('gravar nuvem');
+   syncMeta.baseRev=S.rev;tinhaLocal=true;
+   if(S.atualizado===marca)syncMeta.pendente=false;
+   gravarSyncMeta();gravarLocal();render();
+   if(!syncMeta.pendente)syncOk(true,'sincronizado ✓ '+horaAgora());
+  }
+ }catch(e){syncOk(false);enviarT=setTimeout(enviar,5000)}
+ envioEmCurso=false;
+ if(syncMeta.pendente&&!enviarT)enviarT=setTimeout(enviar,300)}
+function adotarNuvem(nuvem){
+ if(!nuvem||!nuvem.dividas)return false;
+ const revNuvem=nuvem.rev||0;
+ if(nuvem.origem===syncMeta.dev&&revNuvem===(S.rev||0)){
+  syncMeta.baseRev=revNuvem;gravarSyncMeta();return false}
+ if(tinhaLocal&&syncMeta.baseRev!=null&&revNuvem<=syncMeta.baseRev&&!syncMeta.pendente)return false;
+ if(!tinhaLocal)S=nuvem;
+ else if(syncMeta.pendente||syncMeta.baseRev==null)S=mesclarEstados(S,nuvem);
+ else S=nuvem;
+ tinhaLocal=true;
+ garantirSaldos();garantirContas();
+ const gerou=gerarOcorrenciasContas()||garantirCarroDez29();
+ syncMeta.baseRev=revNuvem;
+ const difere=JSON.stringify(Object.assign({},S,{rev:revNuvem,origem:nuvem.origem,atualizado:nuvem.atualizado}))!==JSON.stringify(nuvem);
+ gravarLocal();gravarSyncMeta();render();
+ if(gerou||difere){syncMeta.pendente=true;gravarSyncMeta();
+  clearTimeout(saveT);saveT=setTimeout(enviar,250)}
+ else if(!syncMeta.pendente)syncOk(true,'sincronizado ✓ '+horaAgora());
+ return true}
+let puxando=false;
+async function puxar(){
+ if(puxando)return;puxando=true;
+ try{
+  const r=await fetch(DB+'?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('ler nuvem');
+  const c=await r.json();
+  if(c&&c.dividas){adotarNuvem(c);if(syncMeta.pendente)enviar()}
+  else{syncMeta.pendente=true;gravarSyncMeta();enviar()}
+ }catch(e){
+  garantirContas();
+  if(gerarOcorrenciasContas()||garantirCarroDez29())salvar();
+  render();if(!streamAtivo)syncOk(false)}
+ puxando=false}
+/* tempo real: stream do Firebase avisa na hora que outro celular salva */
+function tratarEventoNuvem(evento,pacote){
+ if(!pacote||evento==='keep-alive')return;
+ if(pacote.path==='/'&&pacote.data&&pacote.data.dividas)adotarNuvem(pacote.data);
+ else if(pacote.data)puxar()}
+let streamTentativa=0;
+async function ouvirNuvem(){
+ try{
+  const r=await fetch(DB,{headers:{Accept:'text/event-stream'},cache:'no-store'});
+  if(!r.ok||!r.body||!r.body.getReader)throw new Error('sem stream');
+  streamAtivo=true;streamTentativa=0;
+  if(!syncMeta.pendente)syncOk(true,'sincronizado ✓ tempo real');
+  const leitor=r.body.getReader(),dec=new TextDecoder();
+  let buf='',evento='';
+  for(;;){
+   const parte=await leitor.read();if(parte.done)break;
+   buf+=dec.decode(parte.value,{stream:true});
+   let corte;
+   while((corte=buf.indexOf('\n'))>=0){
+    const linha=buf.slice(0,corte).trim();buf=buf.slice(corte+1);
+    if(linha.startsWith('event:'))evento=linha.slice(6).trim();
+    else if(linha.startsWith('data:')){
+     const txt=linha.slice(5).trim();
+     if(txt&&txt!=='null'){try{tratarEventoNuvem(evento,JSON.parse(txt))}catch(e){}}}}}
+ }catch(e){}
+ streamAtivo=false;
+ streamTentativa=Math.min(streamTentativa+1,6);
+ setTimeout(ouvirNuvem,Math.min(30000,1000*Math.pow(2,streamTentativa)))}
+function acordarSync(){puxar();if(syncMeta.pendente)enviar()}
+window.addEventListener('online',acordarSync);
+window.addEventListener('focus',acordarSync);
+window.addEventListener('pageshow',acordarSync);
+if(typeof document!=='undefined'&&document.addEventListener)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)acordarSync()});
+window.addEventListener('pagehide',()=>{
+ if(!syncMeta.pendente)return;
+ try{const corpo=JSON.stringify(S);
+  if(corpo.length<60000)fetch(DB,{method:'PUT',headers:{'Content-Type':'application/json'},body:corpo,keepalive:true})}catch(e){}});
 function pill(d){const f=falta(d);if(f<=0)return'<span class="pill green">PAGO ✓</span>';
  const dias=Math.round((new Date(d.venc+'T12:00')-new Date(hoje()+'T12:00'))/864e5);
  if(dias<0)return'<span class="pill red">VENCIDA há '+(-dias)+'d</span>';if(dias===0)return'<span class="pill red">VENCE HOJE</span>';
@@ -105,12 +257,16 @@ function gerarOcorrenciasContas(){let mudou=false;const hj=hoje();
   [0,1].forEach(k=>{let aa=a,mm=m+k;if(mm>12){mm-=12;aa++}
    const venc=dataMesDia(aa,mm,c.dia),mesRef=venc.slice(0,7);
    if(!S.dividas.some(d=>d.contaId===c.id&&d.mesRef===mesRef)){
-    S.dividas.push({id:id(),pessoa:'Brendo',banco:nomeConta(c),venc,valor:c.valor,pago:0,contaId:c.id,mesRef,
+    let oid='oc_'+c.id+'_'+mesRef;
+    if(S.excluidos&&S.excluidos[oid])oid+='_'+Date.now().toString(36);
+    S.dividas.push({id:oid,pessoa:'Brendo',banco:nomeConta(c),venc,valor:c.valor,pago:0,contaId:c.id,mesRef,_ts:Date.now(),
      obs:'conta mensal recorrente • vence dia '+c.dia});mudou=true}})});
  return mudou}
 function sincronizarConta(c){
- if(!c.ativa||!(c.valor>0)){S.dividas=S.dividas.filter(d=>!(d.contaId===c.id&&!(d.pago>0)));return}
- S.dividas.forEach(d=>{if(d.contaId===c.id&&falta(d)>0){d.banco=nomeConta(c);
+ if(!c.ativa||!(c.valor>0)){
+  S.dividas.forEach(d=>{if(d.contaId===c.id&&!(d.pago>0))marcarExcluido(d.id)});
+  S.dividas=S.dividas.filter(d=>!(d.contaId===c.id&&!(d.pago>0)));return}
+ S.dividas.forEach(d=>{if(d.contaId===c.id&&falta(d)>0){tocar(d);d.banco=nomeConta(c);
   d.valor=Math.max(c.valor,d.pago||0);
   if(d.mesRef&&c.dia>=1&&c.dia<=31){const[a,m]=d.mesRef.split('-').map(Number);d.venc=dataMesDia(a,m,c.dia)}
   d.obs='conta mensal recorrente • vence dia '+c.dia}});
@@ -263,7 +419,7 @@ function abrirPagar(did){const d=S.dividas.find(x=>x.id===did);abrirModal(`<h2>�
 <div class="row" style="margin-top:16px"><button class="sec" onclick="fecharModal()">Cancelar</button>
 <button onclick="salvarPagar('${did}')">Confirmar pagamento</button></div>`)}
 function salvarPagar(did){const d=S.dividas.find(x=>x.id===did),v=num(document.getElementById('pv').value);
- if(v<=0)return toast('Digite o valor');const usar=Math.min(v,falta(d));d.pago=(d.pago||0)+usar;
+ if(v<=0)return toast('Digite o valor');const usar=Math.min(v,falta(d));d.pago=(d.pago||0)+usar;tocar(d);
  S.ganhos.push({id:id(),tipo:'pagamento',valor:usar,data:hoje(),ts:Date.now(),obs:d.pessoa+' '+d.banco});
  salvar();fecharModal();render();toast(falta(d)<=0?'🎉 Dívida quitada!':'✅ Pago '+R$(usar))}
 function abrirDivida(did){const d=did?S.dividas.find(x=>x.id===did):{pessoa:'Brendo',banco:'',venc:hoje(),valor:'',obs:''};
@@ -279,12 +435,12 @@ ${did?`<button class="warn" onclick="excluirDivida('${did}')">Excluir</button>`:
 function salvarDivida(did){const banco=document.getElementById('db').value.trim(),valor=num(document.getElementById('dval').value),
  venc=document.getElementById('dv').value;if(!banco||valor<=0||!venc)return toast('Preencha banco, vencimento e valor');
  const dados={pessoa:document.getElementById('dp').value,banco,venc,valor,obs:document.getElementById('dobs').value.trim()};
- if(did)Object.assign(S.dividas.find(x=>x.id===did),dados);else S.dividas.push({id:id(),pago:0,...dados});
+ if(did)tocar(Object.assign(S.dividas.find(x=>x.id===did),dados));else S.dividas.push({id:id(),pago:0,...dados,_ts:Date.now()});
  salvar();fecharModal();render();toast('✅ Salvo')}
 function excluirDivida(did){const d=S.dividas.find(x=>x.id===did);
  abrirModal(`<h2>Excluir esta dívida?</h2><p>${esc(d.pessoa)} • ${esc(d.banco)} • ${R$(d.valor)} • vence ${fmtD(d.venc)}</p>
 <div class="row"><button class="sec" onclick="fecharModal()">Não, manter</button>
-<button class="warn" onclick="S.dividas=S.dividas.filter(x=>x.id!=='${did}');salvar();fecharModal();render();toast('Excluída')">Sim, excluir</button></div>`)}
+<button class="warn" onclick="marcarExcluido('${did}');S.dividas=S.dividas.filter(x=>x.id!=='${did}');salvar();fecharModal();render();toast('Excluída')">Sim, excluir</button></div>`)}
 
 function abrirConta(cid){const c=cid?(S.contas||[]).find(x=>x.id===cid):{grupo:'Casa',nome:'',valor:0,dia:null,ativa:true};
  abrirModal(`<h2>${cid?'✏️ Editar':'➕ Nova'} conta mensal</h2>
@@ -306,13 +462,19 @@ function salvarConta(cid){const nome=document.getElementById('cnome').value.trim
   ativa:document.getElementById('cativa').value==='sim'};
  let c;if(cid){c=S.contas.find(x=>x.id===cid);Object.assign(c,dados)}
  else{c={id:id(),...dados};S.contas.push(c)}
+ tocar(c);
  sincronizarConta(c);salvar();fecharModal();render();
  toast(c.ativa&&c.valor>0?'✅ '+nomeConta(c)+' entrou: '+R$(c.valor)+'/mês, vence dia '+c.dia:'✅ Conta salva (pausada/sem valor, não entra na meta)')}
 function excluirConta(cid){const c=(S.contas||[]).find(x=>x.id===cid);if(!c)return;
  abrirModal(`<h2>Excluir esta conta mensal?</h2><p>${esc(nomeConta(c))}${c.valor>0?' • '+R$(c.valor)+'/mês':''}</p>
 <p class="sub">Somem os vencimentos futuros ainda não pagos dela. O que já foi pago fica no histórico.</p>
 <div class="row"><button class="sec" onclick="fecharModal()">Não, manter</button>
-<button class="warn" onclick="S.contas=S.contas.filter(x=>x.id!=='${cid}');S.dividas=S.dividas.filter(d=>!(d.contaId==='${cid}'&&!(d.pago>0)));salvar();fecharModal();render();toast('Conta excluída')">Sim, excluir</button></div>`)}
+<button class="warn" onclick="excluirContaConfirmada('${cid}')">Sim, excluir</button></div>`)}
+function excluirContaConfirmada(cid){marcarExcluido(cid);
+ S.dividas.forEach(d=>{if(d.contaId===cid&&!(d.pago>0))marcarExcluido(d.id)});
+ S.contas=S.contas.filter(x=>x.id!==cid);
+ S.dividas=S.dividas.filter(d=>!(d.contaId===cid&&!(d.pago>0)));
+ salvar();fecharModal();render();toast('Conta excluída')}
 function addMeses(data,m){const[a,mes,dia]=data.split('-').map(Number);const base=new Date(a,mes-1+m,1);
  const ultimo=new Date(base.getFullYear(),base.getMonth()+1,0).getDate();
  return base.getFullYear()+'-'+String(base.getMonth()+1).padStart(2,'0')+'-'+String(Math.min(dia,ultimo)).padStart(2,'0')}
@@ -377,14 +539,14 @@ function abrirCompra(){compraParcelas=1;abrirModal(`<h2>🛒 Compra da pizzaria<
 function salvarCompra(){const o=document.getElementById('co').value.trim(),v=num(document.getElementById('cv').value);
  if(!o||v<=0)return toast('Preencha o que comprou e o valor');
  if(formaCompra()==='conta'){const c=contaCompra();if(!c)return toast('Escolha a conta');
-  c.s=Math.round((c.s-v)*100)/100;
+  c.s=Math.round((c.s-v)*100)/100;tocar(c);
   S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • à vista conta • '+c.n});
   salvar();fecharModal();render();
   return toast('💵 Compra à vista: '+R$(v)+' saiu de '+c.n+' (saldo '+R$(c.s)+')')}
  const pessoa=document.getElementById('cp').value,banco=document.getElementById('cb').value,n=qtdParcelas(),grupo=id();
  const venc=vencimentoAutomatico(pessoa,banco).data;
  parcelasCompra(v,n).forEach((valor,i)=>{S.dividas.push({id:id(),pessoa,banco,venc:addMeses(venc,i),valor,pago:0,grupo,
-  obs:'🛒 compra pizzaria: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
+  obs:'🛒 compra pizzaria: '+o+(n>1?' • parcela '+(i+1)+' de '+n:''),_ts:Date.now()})});
  S.ganhos.push({id:id(),tipo:'compra',valor:v,data:hoje(),ts:Date.now(),obs:o+' • '+pessoa+' '+banco+(n>1?' • '+n+'x':'')});
  salvar();fecharModal();render();toast(n>1?'🛒 Compra lançada: '+R$(v)+' em '+n+'x, uma parcela por mês':'🛒 Compra lançada: '+R$(v)+' na meta')}
 
@@ -439,7 +601,7 @@ function abrirGasto(){gastoPessoa='Brendo';gastoParcelas=1;abrirModal(`<h2>💸 
 function salvarGasto(){const o=document.getElementById('gdoque').value.trim(),v=num(document.getElementById('gdvalor').value);
  if(!o||v<=0)return toast('Preencha com o que gastou e o valor');
  if(formaGasto()==='conta'){const c=contaGasto();if(!c)return toast('Escolha a conta');
-  c.s=Math.round((c.s-v)*100)/100;
+  c.s=Math.round((c.s-v)*100)/100;tocar(c);
   S.ganhos.push({id:id(),tipo:'gasto',pessoa:gastoPessoa,forma:'conta',valor:v,data:hoje(),ts:Date.now(),
    obs:o+' • conta • '+c.n});
   salvar();fecharModal();render();
@@ -447,11 +609,11 @@ function salvarGasto(){const o=document.getElementById('gdoque').value.trim(),v=
  const banco=document.getElementById('gdbanco').value,n=gastoParcelas,grupo=id();
  const venc=vencimentoAutomatico(gastoPessoa,banco).data;
  parcelasCompra(v,n).forEach((valor,i)=>{S.dividas.push({id:id(),pessoa:gastoPessoa,banco,venc:addMeses(venc,i),valor,pago:0,grupo,
-  obs:'💸 gasto diário: '+o+(n>1?' • parcela '+(i+1)+' de '+n:'')})});
+  obs:'💸 gasto diário: '+o+(n>1?' • parcela '+(i+1)+' de '+n:''),_ts:Date.now()})});
  S.ganhos.push({id:id(),tipo:'gasto',pessoa:gastoPessoa,forma:'credito',valor:v,data:hoje(),ts:Date.now(),
   obs:o+' • crédito '+banco+(n>1?' • '+n+'x':'')});
  salvar();fecharModal();render();
  toast(n>1?'💸 Gasto no crédito: '+R$(v)+' em '+n+'x na fatura do '+gastoPessoa:'💸 Gasto no crédito: '+R$(v)+' na fatura do '+gastoPessoa)}
 
-garantirContas();if(gerarOcorrenciasContas())salvar();render();puxar();setInterval(puxar,30000);
+garantirContas();render();puxar();ouvirNuvem();setInterval(puxar,15000);
 </script></body></html>
