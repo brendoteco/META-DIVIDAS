@@ -27,12 +27,13 @@ details.card summary{cursor:pointer;font-size:19px;font-weight:800;list-style:no
 @media(min-width:640px){.modal{align-items:center}.sheet{border-radius:20px}}
 </style></head><body>
 <header><h1>🎯 Meta Dívidas</h1><p>Brendo + Carla • Uber + Pizzaria • <span id="sync">sincronizando…</span></p></header>
-<nav class="nav"><a href="#hoje">📅 Hoje</a><a href="#saldosCard">🏦 Saldos</a><a href="#vencimentos">🔥 Vencimentos</a><a href="#contasCard">🏠 Contas</a><a href="#dividasCard">💳 Dívidas</a><a href="#historicoCard">🧾 Histórico</a></nav>
+<nav class="nav"><a href="#hoje">📅 Hoje</a><a href="#planoCard">🧭 Plano</a><a href="#saldosCard">🏦 Saldos</a><a href="#vencimentos">🔥 Vencimentos</a><a href="#contasCard">🏠 Contas</a><a href="#dividasCard">💳 Dívidas</a><a href="#historicoCard">🧾 Histórico</a></nav>
 <main>
 <section id="saldosCard" class="card"><h2>🏦 Saldos em banco</h2><div id="saldos"></div></section>
 <div class="grid" id="resumo"></div>
 <section id="hoje" class="card"><h2>📅 Meta de hoje</h2><div id="metaHoje"></div>
 <p class="sub">Lançar é nos botões de baixo: 🚗 Uber, 🍕 Pizzaria, 💸 Gasto e 🛒 Compra. Horário Uber: seg–qui 6h–17h • sex–dom 6h–11h. Pizzaria sex–dom 18h–23h30.</p></section>
+<section id="planoCard" class="card"><h2>🧭 Plano pra pagar — Uber + Pizzaria</h2><div id="plano"></div></section>
 <div class="card"><h2>🏁 Previsão pra terminar de pagar</h2><div id="previsao"></div></div>
 <section id="contasCard" class="card"><h2>🏠 Contas do mês — casa + pizzaria</h2><div id="contas"></div>
 <div class="row" style="margin-top:8px"><button class="sec" onclick="abrirConta()">➕ Nova conta mensal</button></div>
@@ -52,7 +53,7 @@ const DB='https://pizza-perfect-de5ba-default-rtdb.firebaseio.com/metaDividas/es
 const LS='metaDividas_v1';
 let seq=0;const id=()=>'d'+(++seq)+'_'+Math.random().toString(36).slice(2,7);
 function D(pessoa,banco,venc,valor,obs){return{id:id(),pessoa,banco,venc,valor,pago:0,obs:obs||''}}
-function inicial(){seq=0;return{atualizado:Date.now(),rev:0,excluidos:{},carroDez29:true,carroDezPagoAjustado:false,vivoDez26:true,ganhos:[],dividas:[
+function inicial(){seq=0;return{atualizado:Date.now(),rev:0,excluidos:{},carroDez29:true,carroDezPagoAjustado:false,vivoDez26:true,internetCasa100:true,ganhos:[],dividas:[
 D('Brendo','Nubank','2027-01-04',3236.57),D('Brendo','Nubank','2027-02-01',1418.06),D('Brendo','Nubank','2027-03-01',116.24,'fechamento dia 25'),
 D('Brendo','Neon','2027-01-04',787.93),D('Brendo','Neon','2027-02-04',342.77),D('Brendo','Neon','2027-03-04',80),
 D('Brendo','Carro','2026-12-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-01-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-02-28',1503),D('Brendo','Carro','2027-03-29',1503),
@@ -63,12 +64,13 @@ D('Carla','Neon','2027-05-25',329.94,'parcela 3 de 4'),D('Carla','Neon','2027-06
 D('Carla','Itaú','2027-01-15',461.89),D('Carla','Itaú','2027-02-15',159.73),
 D('Carla','Magalu','2027-01-16',953.48),D('Carla','Magalu','2027-02-16',196.02),
 D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94),D('Carla','Nubank','2027-03-15',212.06),
-{id:'oc_conta_casa_vivo_2026-12',pessoa:'Brendo',banco:'🏠 Casa — Vivo Controle II',venc:'2026-12-17',valor:52.35,pago:0,contaId:'conta_casa_vivo',mesRef:'2026-12',obs:'fatura de dezembro vencida • conta mensal, vence dia 17'}
+{id:'oc_conta_casa_vivo_2026-12',pessoa:'Brendo',banco:'🏠 Casa — Vivo Controle II (celular Uber)',venc:'2026-12-17',valor:52.35,pago:0,contaId:'conta_casa_vivo',mesRef:'2026-12',obs:'fatura de dezembro vencida • conta mensal, vence dia 17'}
 ],contas:[
 {id:'conta_casa_agua',grupo:'Casa',nome:'Água',valor:0,dia:null,ativa:true},
 {id:'conta_casa_luz',grupo:'Casa',nome:'Luz',valor:0,dia:null,ativa:true},
 {id:'conta_casa_comida',grupo:'Casa',nome:'Comida (mercado)',valor:0,dia:null,ativa:true},
-{id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II',valor:52.35,dia:17,ativa:true},
+{id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II (celular Uber)',valor:52.35,dia:17,ativa:true},
+{id:'conta_casa_internet',grupo:'Casa',nome:'Internet da casa',valor:100,dia:null,ativa:true},
 {id:'conta_pizza_agua',grupo:'Pizzaria',nome:'Água',valor:0,dia:null,ativa:true},
 {id:'conta_pizza_luz',grupo:'Pizzaria',nome:'Luz',valor:0,dia:null,ativa:true},
 {id:'conta_pizza_aluguel',grupo:'Pizzaria',nome:'Aluguel',valor:0,dia:null,ativa:true}
@@ -84,14 +86,24 @@ function garantirCarroDez29(){if(S.carroDez29)return false;S.carroDez29=true;if(
    entra 1 vez só no estado já salvo, sem duplicar e sem ressuscitar se excluir. */
 function garantirVivoDez26(){if(S.vivoDez26)return false;S.vivoDez26=true;garantirContas();
  let c=S.contas.find(x=>x.id==='conta_casa_vivo')||S.contas.find(x=>/vivo/i.test(x.nome||''));
- if(!c){c={id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II',valor:52.35,dia:17,ativa:true,_ts:Date.now()};S.contas.push(c)}
+ if(!c){c={id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II (celular Uber)',valor:52.35,dia:17,ativa:true,_ts:Date.now()};S.contas.push(c)}
  else if(!(c.valor>0)||!c.dia){c.valor=52.35;c.dia=17;c.ativa=true;tocar(c)}
  if(!S.dividas.some(d=>d.contaId===c.id&&d.mesRef==='2026-12')&&!S.dividas.some(d=>/vivo/i.test(d.banco||'')&&d.venc==='2026-12-17')){
   let oid='oc_'+c.id+'_2026-12';if(S.excluidos&&S.excluidos[oid])oid+='_'+Date.now().toString(36);
   S.dividas.push({id:oid,pessoa:'Brendo',banco:nomeConta(c),venc:'2026-12-17',valor:52.35,pago:0,contaId:c.id,mesRef:'2026-12',_ts:Date.now(),
    obs:'fatura de dezembro vencida • conta mensal, vence dia 17'})}
  return true}
-function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;inicial().saldos.forEach((padrao,i)=>{if(!S.saldos.some(x=>x.n===padrao.n))S.saldos.splice(Math.min(i,S.saldos.length),0,Object.assign({},padrao))})}garantirSaldos();garantirCarroDez29();garantirVivoDez26();
+/* Correcao 29/12: Vivo e o celular do Uber; internet da casa e outra conta,
+   R$ 100/mes SEM dia inventado (entra na meta prorrateada ate ele escolher o dia). */
+function garantirInternetCasa(){if(S.internetCasa100)return false;S.internetCasa100=true;garantirContas();
+ const vivo=S.contas.find(x=>x.id==='conta_casa_vivo')||S.contas.find(x=>/vivo/i.test(x.nome||''));
+ if(vivo&&!/celular Uber/i.test(vivo.nome)){vivo.nome='Vivo Controle II (celular Uber)';tocar(vivo);
+  S.dividas.forEach(d=>{if(d.contaId===vivo.id){d.banco=nomeConta(vivo);tocar(d)}})}
+ let c=S.contas.find(x=>x.id==='conta_casa_internet')||S.contas.find(x=>/internet/i.test(x.nome||''));
+ if(!c){c={id:'conta_casa_internet',grupo:'Casa',nome:'Internet da casa',valor:100,dia:null,ativa:true,_ts:Date.now()};S.contas.push(c)}
+ else{c.valor=100;c.ativa=true;tocar(c)}
+ return true}
+function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;inicial().saldos.forEach((padrao,i)=>{if(!S.saldos.some(x=>x.n===padrao.n))S.saldos.splice(Math.min(i,S.saldos.length),0,Object.assign({},padrao))})}garantirSaldos();garantirCarroDez29();garantirVivoDez26(),garantirInternetCasa();
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
@@ -157,6 +169,8 @@ function mesclarEstados(local,nuvem){
  out.carroDez29=!!(local.carroDez29||nuvem.carroDez29);
  out.carroDezPagoAjustado=!!(local.carroDezPagoAjustado||nuvem.carroDezPagoAjustado);
  out.vivoDez26=!!(local.vivoDez26||nuvem.vivoDez26);
+ out.internetCasa100=!!(local.internetCasa100||nuvem.internetCasa100);
+ out.plano=((local.plano&&local.plano._ts)||0)>=((nuvem.plano&&nuvem.plano._ts)||0)?(local.plano||nuvem.plano):nuvem.plano;
  out.rev=Math.max(local.rev||0,nuvem.rev||0);
  return out}
 let saveT,enviarT,envioEmCurso=false,streamAtivo=false;
@@ -176,7 +190,7 @@ async function enviar(){
     if(!tinhaLocal){adotarNuvem(nuvem);break}
     if((syncMeta.baseRev==null||(nuvem.rev||0)!==syncMeta.baseRev)&&nuvem.origem!==syncMeta.dev){
      S=mesclarEstados(S,nuvem);garantirSaldos();garantirContas();
-     [garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()];render()}}
+     [garantirVivoDez26(),garantirInternetCasa(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()];render()}}
    S.rev=Math.max(S.rev||0,(nuvem&&nuvem.rev)||0,syncMeta.baseRev||0)+1;
    S.origem=syncMeta.dev;S.atualizado=Date.now();
    const marca=S.atualizado,corpo=JSON.stringify(S);
@@ -201,7 +215,7 @@ function adotarNuvem(nuvem){
  else S=nuvem;
  tinhaLocal=true;
  garantirSaldos();garantirContas();
- const gerou=[garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean);
+ const gerou=[garantirVivoDez26(),garantirInternetCasa(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean);
  syncMeta.baseRev=revNuvem;
  const difere=JSON.stringify(Object.assign({},S,{rev:revNuvem,origem:nuvem.origem,atualizado:nuvem.atualizado}))!==JSON.stringify(nuvem);
  gravarLocal();gravarSyncMeta();render();
@@ -220,7 +234,7 @@ async function puxar(){
   else{syncMeta.pendente=true;gravarSyncMeta();enviar()}
  }catch(e){
   garantirContas();
-  if([garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean))salvar();
+  if([garantirVivoDez26(),garantirInternetCasa(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean))salvar();
   render();if(!streamAtivo)syncOk(false)}
  puxando=false}
 /* tempo real: stream do Firebase avisa na hora que outro celular salva */
@@ -388,6 +402,55 @@ function garantirCarroPagoDescontado(){
  else S.ganhos.push({id:id(),tipo:'ajuste',valor:v,data:hoje(),ts:Date.now(),
   obs:'carro 29/12/2026 já pago • saiu de '+c.n+' (descontado depois)'});
  S.carroDezPagoAjustado=true;return true}
+
+/* plano Uber+pizzaria: numeros do estado real + bases editaveis (sem inventar ganho) */
+function planoCfg(){const d={pizzaFimSemana:1622.40,lucroPedido:41.60,pedidosFimSemana:39,aumento:8,uberDia:0};
+ return Object.assign({},d,S.plano||{})}
+function planoHTML(metaDia,somaMeta,fl){
+ const c=planoCfg(),h=hoje();
+ const abertas=[...S.dividas].filter(d=>falta(d)>0).sort((a,b)=>a.venc.localeCompare(b.venc));
+ const vencido=abertas.filter(d=>d.venc<h).reduce((a,d)=>a+falta(d),0);
+ const em7=abertas.filter(d=>d.venc<=addDias(h,7)).reduce((a,d)=>a+falta(d),0);
+ const saldo=S.saldos.reduce((a,x)=>a+(x.s||0),0);
+ const semanaNec=metaDia*7;
+ const uberNecDia=Math.max(0,(semanaNec-c.pizzaFimSemana)/7);
+ const semanaComUber=c.pizzaFimSemana+c.uberDia*7;
+ const faltaSemana=semanaNec-semanaComUber;
+ const extraAumento=c.pedidosFimSemana*c.aumento;
+ const pedidosMais=c.lucroPedido>0&&faltaSemana>0?Math.ceil(faltaSemana/c.lucroPedido):0;
+ const vazias=(S.contas||[]).filter(x=>x.ativa&&!(x.valor>0));
+ const semDiaContas=(S.contas||[]).filter(x=>x.ativa&&x.valor>0&&!x.dia);
+ const ordem=abertas.slice(0,4).map((d,i)=>(i+1)+'. '+fmtD(d.venc)+' '+esc(d.pessoa)+' • '+esc(d.banco)+' '+R$(falta(d))).join('<br>');
+ return '<div class="hist"><span><b>Vencido agora</b></span><b>'+R$(vencido)+'</b></div>'
+ +'<div class="hist"><span>Vence em até 7 dias (com vencido)</span><b>'+R$(em7)+'</b></div>'
+ +'<div class="hist"><span>Próximos 30 dias</span><b>'+R$(somaMeta)+'</b></div>'
+ +'<div class="hist"><span>Saldo em banco hoje</span><b>'+R$(saldo)+'</b></div>'
+ +'<div style="margin-top:10px"><b>Meta da semana: '+R$(semanaNec)+'</b> ('+R$(metaDia)+'/dia × 7)</div>'
+ +'<div>🍕 Pizzaria no fim de semana (base editável): <b>'+R$(c.pizzaFimSemana)+'</b></div>'
+ +'<div>🚗 Uber precisa sobrar: <b>'+R$(uberNecDia)+'/dia</b> líquido (depois da gasolina), todo dia</div>'
+ +(c.uberDia>0?'<div>Com Uber de '+R$(c.uberDia)+'/dia: semana fecha '+R$(semanaComUber)+' — '+(faltaSemana>0?'<b>faltam '+R$(faltaSemana)+'</b>':'<b>sobram '+R$(-faltaSemana)+'</b>')+'</div>'
+   :'<p class="sub">Toque em ✏️ e coloque quanto sobra do Uber por dia pra eu dizer se fecha ou quanto falta. Sem esse número eu não invento ganho.</p>')
+ +'<div style="margin-top:10px"><b>Ordem de pagar:</b><br>'+ordem+'</div>'
+ +'<div style="margin-top:10px"><b>Preço da pizza:</b> não precisa aumentar a pizza agora. +'+R$(c.aumento)+' por pedido (borda/bebida/adicional) em '+c.pedidosFimSemana+' pedidos = <b>+'+R$(extraAumento)+'/fim de semana</b>, sem espantar cliente. Lucro por pedido na base: '+R$(c.lucroPedido)+(pedidosMais?' • pra fechar a falta da semana só com pedido a mais: <b>+'+pedidosMais+' pedidos/fim de semana</b>':'')+'</div>'
+ +(semDiaContas.length?'<p class="sub">🌐 '+semDiaContas.map(x=>esc(nomeConta(x))+' '+R$(x.valor)+'/mês').join(', ')+' sem dia definido — já entra na meta prorrateado; toque em ✏️ em 🏠 Contas pra escolher o dia e virar vencimento.</p>':'')
+ +(vazias.length?'<p class="sub">⚠️ Meta ainda sem '+vazias.length+' conta(s) do mês sem valor/dia ('+vazias.map(x=>esc(nomeConta(x))).join(', ')+') — preencher em 🏠 Contas pra meta ficar completa.</p>':'')
+ +'<p class="sub">Não usar o crédito livre: compra nova no crédito vira vencimento novo e empurra tudo. Gasto diário na conta abate do ganho do dia.</p>'
+ +'<div class="row" style="margin-top:8px"><button class="sec" onclick="abrirPlano()">✏️ Ajustar bases do plano</button></div>'}
+function abrirPlano(){const c=planoCfg();
+ abrirModal('<h2>🧭 Bases do plano</h2>'
+ +'<p class="sub">Base inicial da pizzaria: lucro real de 25–27/12/2026 no PDV (R$ 1.622,40 em 39 pedidos). Edite quando tiver um fim de semana novo.</p>'
+ +'<label>🍕 Lucro da pizzaria por fim de semana (R$)</label><input id="plPizza" inputmode="decimal" value="'+String(c.pizzaFimSemana).replace('.',',')+'">'
+ +'<label>🚗 Uber líquido por dia, depois da gasolina (R$)</label><input id="plUber" inputmode="decimal" value="'+(c.uberDia?String(c.uberDia).replace('.',','):'')+'" placeholder="ex.: 150">'
+ +'<label>Pedidos por fim de semana</label><input id="plPedidos" inputmode="numeric" value="'+c.pedidosFimSemana+'">'
+ +'<label>Lucro por pedido (R$)</label><input id="plLucroPedido" inputmode="decimal" value="'+String(c.lucroPedido).replace('.',',')+'">'
+ +'<label>Extra por pedido: borda/bebida/adicional (R$)</label><input id="plAumento" inputmode="decimal" value="'+String(c.aumento).replace('.',',')+'">'
+ +'<div class="row" style="margin-top:14px"><button class="sec" onclick="fecharModal()">Cancelar</button><button onclick="salvarPlano()">Salvar</button></div>')}
+function salvarPlano(){S.plano={pizzaFimSemana:Math.max(0,num(document.getElementById('plPizza').value)),
+ uberDia:Math.max(0,num(document.getElementById('plUber').value)),
+ pedidosFimSemana:Math.max(0,Math.round(num(document.getElementById('plPedidos').value))),
+ lucroPedido:Math.max(0,num(document.getElementById('plLucroPedido').value)),
+ aumento:Math.max(0,num(document.getElementById('plAumento').value)),_ts:Date.now()};
+ fecharModal();salvar();render();toast('Plano atualizado ✓')}
 function render(){
  const tot=S.dividas.reduce((a,d)=>a+d.valor,0),pg=S.dividas.reduce((a,d)=>a+(d.pago||0),0),fl=tot-pg;
  const pct=tot?Math.min(100,pg/tot*100):0;
@@ -404,16 +467,19 @@ function render(){
  const lim=new Date(hoje()+'T12:00');lim.setDate(lim.getDate()+30);
  const bloco=S.dividas.filter(d=>falta(d)>0&&new Date(d.venc+'T12:00')<=lim);
  const somaBloco=bloco.reduce((a,d)=>a+falta(d),0);
- const metaDia=somaBloco?Math.ceil(somaBloco/30):0;
+ const semDia=(S.contas||[]).filter(c=>c.ativa&&c.valor>0&&!c.dia).reduce((a,c)=>a+c.valor,0);
+ const somaMeta=somaBloco+semDia;
+ const metaDia=somaMeta?Math.ceil(somaMeta/30):0;
  const faltaHoje=Math.max(0,metaDia-liquidoHoje);
  document.getElementById('resumo').innerHTML=`
  <div class="card"><div class="lab">Falta pagar no total</div><div class="big">${R$(fl)}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="sub">${pct.toFixed(1)}% quitado • já pago ${R$(pg)} de ${R$(tot)}</div></div>
- <div class="card"><div class="lab">Meta por dia (próx. 30 dias)</div><div class="big">${R$(metaDia)}</div><div class="sub">${R$(somaBloco)} vencendo em 30 dias</div></div>
+ <div class="card"><div class="lab">Meta por dia (próx. 30 dias)</div><div class="big">${R$(metaDia)}</div><div class="sub">${R$(somaBloco)} vencendo em 30 dias${semDia?' + '+R$(semDia)+'/mês sem dia definido':''}</div></div>
  <div class="card"><div class="lab">Ganho de hoje</div><div class="big">${R$(ganhosHoje)}</div><div class="sub">🚗 Uber ${R$(uberHoje)} • 🍕 Pizzaria ${R$(pizzaHoje)}</div></div>
  <div class="card"><div class="lab">💸 Gasto de hoje</div><div class="big">${R$(gastoHoje)}</div><div class="sub">Brendo ${R$(gastoBrendo)} • Carla ${R$(gastoCarla)}${gastoContaHoje?' • na conta abateu '+R$(gastoContaHoje)+' do ganho':''}</div></div>`;
  document.getElementById('metaHoje').innerHTML=metaDia===0?'<b>🎉 Nada vencendo nos próximos 30 dias!</b>':
   faltaHoje>0?`<b>Faltam ${R$(faltaHoje)} hoje</b> pra bater a meta de ${R$(metaDia)}.${gastoContaHoje?' (ganho '+R$(ganhosHoje)+' − gasto na conta '+R$(gastoContaHoje)+' = '+R$(liquidoHoje)+')':''}<div class="bar"><i style="width:${Math.max(0,Math.min(100,liquidoHoje/metaDia*100))}%"></i></div>`
   :`<b>✅ Meta de hoje batida!</b> ${R$(liquidoHoje)} de ${R$(metaDia)}.${gastoContaHoje?' (já abatido o gasto na conta de '+R$(gastoContaHoje)+')':''}<div class="bar"><i style="width:100%"></i></div>`;
+ document.getElementById('plano').innerHTML=planoHTML(metaDia,somaMeta,fl);
  const prev=previsaoTermino(fl,metaDia);
  const fonteTxt=prev.fonte==='pagamentos'?'pelo ritmo dos pagamentos lançados nos últimos 30 dias'
   :prev.fonte==='ganhos'?'pelo ritmo do ganho líquido (Uber + pizzaria − gasto na conta) dos últimos 30 dias'
@@ -431,7 +497,7 @@ function render(){
  document.getElementById('contas').innerHTML=contas.map(c=>{
   const proxC=[...S.dividas].filter(d=>d.contaId===c.id&&falta(d)>0).sort((x,y)=>x.venc.localeCompare(y.venc))[0];
   return`<div class="debt"><div class="info"><b>${esc(nomeConta(c))}</b>${c.ativa?'':' <span class="pill amber">desativada</span>'}
-<div class="sub">${c.valor>0&&c.dia?'todo mês • vence dia '+c.dia+(proxC?' • próximo '+fmtD(proxC.venc):''):'sem valor/dia definidos — toque em ✏️ pra entrar na meta'}</div></div>
+<div class="sub">${c.valor>0&&c.dia?'todo mês • vence dia '+c.dia+(proxC?' • próximo '+fmtD(proxC.venc):''):c.valor>0?'todo mês • sem dia definido — já entra na meta, toque em ✏️ pra escolher o dia':'sem valor/dia definidos — toque em ✏️ pra entrar na meta'}</div></div>
 <div class="val">${c.valor>0?R$(c.valor)+'/mês':'—'}</div>
 <button class="sec" onclick="abrirConta('${c.id}')">✏️</button></div>`}).join('')
   +`<div class="hist"><span><b>Total das contas do mês</b> (casa + pizzaria)</span><b>${R$(totContas)}/mês</b></div>`;
@@ -728,5 +794,5 @@ function salvarGasto(){const o=document.getElementById('gdoque').value.trim(),v=
  salvar();fecharModal();render();
  toast(n>1?'💸 Gasto no crédito: '+R$(v)+' em '+n+'x na fatura do '+gastoPessoa:'💸 Gasto no crédito: '+R$(v)+' na fatura do '+gastoPessoa)}
 
-garantirContas();if([garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroPagoDescontado()].some(Boolean))salvar();render();puxar();ouvirNuvem();setInterval(puxar,15000);
+garantirContas();if([garantirVivoDez26(),garantirInternetCasa(),gerarOcorrenciasContas(),garantirCarroPagoDescontado()].some(Boolean))salvar();render();puxar();ouvirNuvem();setInterval(puxar,15000);
 </script></body></html>
