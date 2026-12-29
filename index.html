@@ -52,7 +52,7 @@ const DB='https://pizza-perfect-de5ba-default-rtdb.firebaseio.com/metaDividas/es
 const LS='metaDividas_v1';
 let seq=0;const id=()=>'d'+(++seq)+'_'+Math.random().toString(36).slice(2,7);
 function D(pessoa,banco,venc,valor,obs){return{id:id(),pessoa,banco,venc,valor,pago:0,obs:obs||''}}
-function inicial(){seq=0;return{atualizado:Date.now(),rev:0,excluidos:{},carroDez29:true,carroDezPagoAjustado:false,ganhos:[],dividas:[
+function inicial(){seq=0;return{atualizado:Date.now(),rev:0,excluidos:{},carroDez29:true,carroDezPagoAjustado:false,vivoDez26:true,ganhos:[],dividas:[
 D('Brendo','Nubank','2027-01-04',3236.57),D('Brendo','Nubank','2027-02-01',1418.06),D('Brendo','Nubank','2027-03-01',116.24,'fechamento dia 25'),
 D('Brendo','Neon','2027-01-04',787.93),D('Brendo','Neon','2027-02-04',342.77),D('Brendo','Neon','2027-03-04',80),
 D('Brendo','Carro','2026-12-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-01-29',1503,'vence todo dia 29'),D('Brendo','Carro','2027-02-28',1503),D('Brendo','Carro','2027-03-29',1503),
@@ -62,11 +62,13 @@ D('Carla','Neon','2027-03-25',329.94,'parcela 1 de 4'),D('Carla','Neon','2027-04
 D('Carla','Neon','2027-05-25',329.94,'parcela 3 de 4'),D('Carla','Neon','2027-06-25',329.94,'parcela 4 de 4'),
 D('Carla','Itaú','2027-01-15',461.89),D('Carla','Itaú','2027-02-15',159.73),
 D('Carla','Magalu','2027-01-16',953.48),D('Carla','Magalu','2027-02-16',196.02),
-D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94),D('Carla','Nubank','2027-03-15',212.06)
+D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94),D('Carla','Nubank','2027-03-15',212.06),
+{id:'oc_conta_casa_vivo_2026-12',pessoa:'Brendo',banco:'🏠 Casa — Vivo Controle II',venc:'2026-12-17',valor:52.35,pago:0,contaId:'conta_casa_vivo',mesRef:'2026-12',obs:'fatura de dezembro vencida • conta mensal, vence dia 17'}
 ],contas:[
 {id:'conta_casa_agua',grupo:'Casa',nome:'Água',valor:0,dia:null,ativa:true},
 {id:'conta_casa_luz',grupo:'Casa',nome:'Luz',valor:0,dia:null,ativa:true},
 {id:'conta_casa_comida',grupo:'Casa',nome:'Comida (mercado)',valor:0,dia:null,ativa:true},
+{id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II',valor:52.35,dia:17,ativa:true},
 {id:'conta_pizza_agua',grupo:'Pizzaria',nome:'Água',valor:0,dia:null,ativa:true},
 {id:'conta_pizza_luz',grupo:'Pizzaria',nome:'Luz',valor:0,dia:null,ativa:true},
 {id:'conta_pizza_aluguel',grupo:'Pizzaria',nome:'Aluguel',valor:0,dia:null,ativa:true}
@@ -77,7 +79,19 @@ D('Carla','Nubank','2027-01-15',1908.36),D('Carla','Nubank','2027-02-15',738.94)
 let S,tinhaLocal=false;try{const bruto=localStorage.getItem(LS);if(bruto){S=JSON.parse(bruto);tinhaLocal=!!(S&&S.dividas)}}catch(e){}
 if(!S||!S.dividas)S=inicial()
 function garantirCarroDez29(){if(S.carroDez29)return false;S.carroDez29=true;if(!S.dividas.some(d=>d.pessoa==='Brendo'&&d.banco==='Carro'&&d.venc==='2026-12-29'))S.dividas.push({id:id(),pessoa:'Brendo',banco:'Carro',venc:'2026-12-29',valor:1503,pago:0,obs:'vence todo dia 29'});return true}
-function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;inicial().saldos.forEach((padrao,i)=>{if(!S.saldos.some(x=>x.n===padrao.n))S.saldos.splice(Math.min(i,S.saldos.length),0,Object.assign({},padrao))})}garantirSaldos();garantirCarroDez29();
+/* Vivo Controle II R$ 52,35/mês dia 17 (print 29/12): fatura de dezembro
+   vencida em 17/12/2026 + conta mensal que renova dia 17. Flag vivoDez26:
+   entra 1 vez só no estado já salvo, sem duplicar e sem ressuscitar se excluir. */
+function garantirVivoDez26(){if(S.vivoDez26)return false;S.vivoDez26=true;garantirContas();
+ let c=S.contas.find(x=>x.id==='conta_casa_vivo')||S.contas.find(x=>/vivo/i.test(x.nome||''));
+ if(!c){c={id:'conta_casa_vivo',grupo:'Casa',nome:'Vivo Controle II',valor:52.35,dia:17,ativa:true,_ts:Date.now()};S.contas.push(c)}
+ else if(!(c.valor>0)||!c.dia){c.valor=52.35;c.dia=17;c.ativa=true;tocar(c)}
+ if(!S.dividas.some(d=>d.contaId===c.id&&d.mesRef==='2026-12')&&!S.dividas.some(d=>/vivo/i.test(d.banco||'')&&d.venc==='2026-12-17')){
+  let oid='oc_'+c.id+'_2026-12';if(S.excluidos&&S.excluidos[oid])oid+='_'+Date.now().toString(36);
+  S.dividas.push({id:oid,pessoa:'Brendo',banco:nomeConta(c),venc:'2026-12-17',valor:52.35,pago:0,contaId:c.id,mesRef:'2026-12',_ts:Date.now(),
+   obs:'fatura de dezembro vencida • conta mensal, vence dia 17'})}
+ return true}
+function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;inicial().saldos.forEach((padrao,i)=>{if(!S.saldos.some(x=>x.n===padrao.n))S.saldos.splice(Math.min(i,S.saldos.length),0,Object.assign({},padrao))})}garantirSaldos();garantirCarroDez29();garantirVivoDez26();
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
@@ -142,6 +156,7 @@ function mesclarEstados(local,nuvem){
  out.saldos=Object.values(saldos);
  out.carroDez29=!!(local.carroDez29||nuvem.carroDez29);
  out.carroDezPagoAjustado=!!(local.carroDezPagoAjustado||nuvem.carroDezPagoAjustado);
+ out.vivoDez26=!!(local.vivoDez26||nuvem.vivoDez26);
  out.rev=Math.max(local.rev||0,nuvem.rev||0);
  return out}
 let saveT,enviarT,envioEmCurso=false,streamAtivo=false;
@@ -161,7 +176,7 @@ async function enviar(){
     if(!tinhaLocal){adotarNuvem(nuvem);break}
     if((syncMeta.baseRev==null||(nuvem.rev||0)!==syncMeta.baseRev)&&nuvem.origem!==syncMeta.dev){
      S=mesclarEstados(S,nuvem);garantirSaldos();garantirContas();
-     gerarOcorrenciasContas();garantirCarroDez29();garantirCarroPagoDescontado();render()}}
+     [garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()];render()}}
    S.rev=Math.max(S.rev||0,(nuvem&&nuvem.rev)||0,syncMeta.baseRev||0)+1;
    S.origem=syncMeta.dev;S.atualizado=Date.now();
    const marca=S.atualizado,corpo=JSON.stringify(S);
@@ -186,7 +201,7 @@ function adotarNuvem(nuvem){
  else S=nuvem;
  tinhaLocal=true;
  garantirSaldos();garantirContas();
- const gerou=gerarOcorrenciasContas()||garantirCarroDez29()||garantirCarroPagoDescontado();
+ const gerou=[garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean);
  syncMeta.baseRev=revNuvem;
  const difere=JSON.stringify(Object.assign({},S,{rev:revNuvem,origem:nuvem.origem,atualizado:nuvem.atualizado}))!==JSON.stringify(nuvem);
  gravarLocal();gravarSyncMeta();render();
@@ -205,7 +220,7 @@ async function puxar(){
   else{syncMeta.pendente=true;gravarSyncMeta();enviar()}
  }catch(e){
   garantirContas();
-  if(gerarOcorrenciasContas()||garantirCarroDez29()||garantirCarroPagoDescontado())salvar();
+  if([garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroDez29(),garantirCarroPagoDescontado()].some(Boolean))salvar();
   render();if(!streamAtivo)syncOk(false)}
  puxando=false}
 /* tempo real: stream do Firebase avisa na hora que outro celular salva */
@@ -275,8 +290,8 @@ function sincronizarConta(c){
   S.dividas.forEach(d=>{if(d.contaId===c.id&&!(d.pago>0))marcarExcluido(d.id)});
   S.dividas=S.dividas.filter(d=>!(d.contaId===c.id&&!(d.pago>0)));return}
  S.dividas.forEach(d=>{if(d.contaId===c.id&&falta(d)>0){tocar(d);d.banco=nomeConta(c);
-  d.valor=Math.max(c.valor,d.pago||0);
-  if(d.mesRef&&c.dia>=1&&c.dia<=31){const[a,m]=d.mesRef.split('-').map(Number);d.venc=dataMesDia(a,m,c.dia)}
+  if(!d.mesRef||d.mesRef>=hoje().slice(0,7)){d.valor=Math.max(c.valor,d.pago||0);
+   if(d.mesRef&&c.dia>=1&&c.dia<=31){const[a,m]=d.mesRef.split('-').map(Number);d.venc=dataMesDia(a,m,c.dia)}}
   d.obs='conta mensal recorrente • vence dia '+c.dia}});
  gerarOcorrenciasContas()}
 /* previsão de término: ritmo do que já foi pago (ou ganho líquido, ou meta) sobre o que falta */
@@ -713,5 +728,5 @@ function salvarGasto(){const o=document.getElementById('gdoque').value.trim(),v=
  salvar();fecharModal();render();
  toast(n>1?'💸 Gasto no crédito: '+R$(v)+' em '+n+'x na fatura do '+gastoPessoa:'💸 Gasto no crédito: '+R$(v)+' na fatura do '+gastoPessoa)}
 
-garantirContas();if(garantirCarroPagoDescontado())salvar();render();puxar();ouvirNuvem();setInterval(puxar,15000);
+garantirContas();if([garantirVivoDez26(),gerarOcorrenciasContas(),garantirCarroPagoDescontado()].some(Boolean))salvar();render();puxar();ouvirNuvem();setInterval(puxar,15000);
 </script></body></html>
