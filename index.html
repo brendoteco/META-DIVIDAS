@@ -81,6 +81,10 @@ function garantirSaldos(){if(!Array.isArray(S.saldos))S.saldos=inicial().saldos;
 const R$=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hoje=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
+/* horário do lançamento: só do ts que já existe; antigo sem ts não ganha horário inventado */
+const fmtHora=g=>{const ts=g&&Number(g.ts);if(!ts||ts<=0)return'horário não registrado';
+ const d=new Date(ts);if(isNaN(d))return'horário não registrado';
+ return'🕐 '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const falta=d=>Math.max(0,d.valor-(d.pago||0));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
@@ -325,7 +329,7 @@ function historicoGastosHTML(){
   const tb=itens.filter(g=>g.pessoa==='Brendo').reduce((a,g)=>a+g.valor,0);
   const tc=itens.filter(g=>g.pessoa==='Carla').reduce((a,g)=>a+g.valor,0);
   return `<div class="histdia"><div class="hist"><span><b>📅 ${rotuloDia(d)}</b><br><span class="sub">Brendo ${R$(tb)} • Carla ${R$(tc)} • ${itens.length} lançamento${itens.length===1?'':'s'}</span></span><b>−${R$(tot)}</b></div>`+
-   itens.map(g=>`<div class="hist"><span>💸 <b>${esc(g.pessoa||'Sem pessoa')}</b>${g.obs?' • '+esc(g.obs):''}</span><b>−${R$(g.valor)}</b></div>`).join('')+'</div>'}).join('');
+   itens.map(g=>`<div class="hist"><span>💸 <b>${esc(g.pessoa||'Sem pessoa')}</b> • ${fmtHora(g)}${g.obs?' • '+esc(g.obs):''}</span><b>−${R$(g.valor)}</b></div>`).join('')+'</div>'}).join('');
  return `<h3 style="margin:4px 0 2px">💸 Gastos por pessoa e por dia</h3>
 <p class="sub">Toque numa pessoa pra filtrar. No período escolhido: Brendo <b>${R$(totalPessoa('Brendo'))}</b> • Carla <b>${R$(totalPessoa('Carla'))}</b>.</p>
 <div class="histfilt">
@@ -428,8 +432,8 @@ function render(){
   +`<div class="hist"><span><b>Total em banco</b></span><b>${R$(S.saldos.reduce((a,x)=>a+(x.s||0),0))}</b></div>`
   +`<div class="hist"><span><b>Total de crédito livre</b> (configurado)</span><b>${R$(S.saldos.reduce((a,x)=>a+(x.c||0),0))}</b></div>`
   +'<p class="sub">Toque no ✏️ de cada banco pra configurar o saldo e o crédito livre dele. Saldo soma sozinho ao lançar ganho do Uber/pizzaria na conta, e desconta ao pagar dívida, lançar gasto na conta ou compra à vista. Não usar o crédito livre — é ele que vira dívida nova.</p>';
- const hist=[...S.ganhos].sort((a,b)=>b.ts-a.ts).slice(0,15);
- document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):g.tipo==='ajuste'?'🏦 Ajuste de saldo':'💸 Pagamento'} • ${fmtD(g.data)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'||g.tipo==='ajuste'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
+ const hist=[...S.ganhos].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,15);
+ document.getElementById('historico').innerHTML=historicoGastosHTML()+'<h3 style="margin:18px 0 2px">🧾 Últimos lançamentos</h3>'+(hist.length?hist.map(g=>`<div class="hist"><span>${g.tipo==='uber'?'🚗 Uber':g.tipo==='pizzaria'?'🍕 Pizzaria':g.tipo==='compra'?'🛒 Compra pizzaria':g.tipo==='gasto'?'💸 Gasto diário '+(g.pessoa||''):g.tipo==='ajuste'?'🏦 Ajuste de saldo':'💸 Pagamento'} • ${fmtD(g.data)} • ${fmtHora(g)}${g.obs?' • '+esc(g.obs):''}</span><b>${g.tipo==='gasto'||g.tipo==='ajuste'?'−':''}${R$(g.valor)}</b></div>`).join(''):'<p class="sub">Nada lançado ainda. Toque em 🚗 Uber, 🍕 Pizzaria ou 💸 Gastos diários.</p>');
 }
 /* modal + voltar do celular */
 let modalAberto=false;
